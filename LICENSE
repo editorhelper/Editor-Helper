@@ -1,0 +1,43 @@
+Editor Helper
+Copyright (c) 2026 dekixh. Все права защищены. All rights reserved.
+
+РУССКИЙ
+
+Исходный код Editor Helper опубликован только для ознакомления. Без предварительного
+письменного разрешения правообладателя запрещается копировать, изменять,
+распространять, публиковать, продавать, сублицензировать этот код или его части,
+создавать на его основе производные работы, а также запускать на его основе сервисы,
+доступные другим лицам.
+
+Разрешено только то, что прямо допускают Условия использования GitHub: просматривать
+код на GitHub и создавать форк средствами GitHub. Это не даёт права использовать код
+иначе.
+
+Название «Editor Helper», логотип и другие знаки проекта не лицензируются.
+
+Сторонние компоненты, входящие в проект или используемые им (библиотеки Rust из
+Cargo.lock, Slint, UnRAR и другие), распространяются на условиях своих лицензий; этот
+файл их не изменяет.
+
+ПРОГРАММА ПРЕДОСТАВЛЯЕТСЯ «КАК ЕСТЬ», БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ. ПРАВООБЛАДАТЕЛЬ НЕ
+НЕСЁТ ОТВЕТСТВЕННОСТИ ЗА ЛЮБОЙ УЩЕРБ, ВОЗНИКШИЙ ИЗ-ЗА ИСПОЛЬЗОВАНИЯ ПРОГРАММЫ.
+
+ENGLISH
+
+The Editor Helper source code is published for reference only. Without prior written
+permission from the copyright holder you may not copy, modify, distribute, publish,
+sell or sublicense this code or any part of it, create derivative works based on it,
+or run services based on it that are available to others.
+
+The only permitted uses are those expressly allowed by the GitHub Terms of Service:
+viewing the code on GitHub and forking it through GitHub. This grants no other right
+to use the code.
+
+The name "Editor Helper", the logo and other project marks are not licensed.
+
+Third-party components included in or used by the project (Rust crates listed in
+Cargo.lock, Slint, UnRAR and others) are distributed under their own licenses; this
+file does not change them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY DAMAGES ARISING FROM THE USE OF THE SOFTWARE.

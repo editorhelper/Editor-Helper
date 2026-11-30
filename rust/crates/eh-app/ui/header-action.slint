@@ -1,0 +1,61 @@
+import { Theme, Motion } from "theme.slint";
+
+// Геометрия не зависит от hover. Tooltip рисует общий слой окна, вне layout/clip.
+export component HeaderActionButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> compact;
+    in property <bool> active;
+    callback clicked();
+    callback tooltip(string, length, length);
+    width: root.compact ? 34px : 108px;
+    height: 34px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    property <bool> hot: touch.has-hover;
+    property <length> anchor-x: root.absolute-position.x;
+    changed anchor-x => { tip-delay.running = false; root.tooltip("", 0px, 0px); }
+    changed hot => {
+        tip-delay.running = root.hot && root.compact;
+        if (!root.hot) { root.tooltip("", 0px, 0px); }
+    }
+    changed compact => { tip-delay.running = false; root.tooltip("", 0px, 0px); }
+    tip-delay := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (root.hot && root.compact && !touch.pressed) {
+                root.tooltip(root.label, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            }
+        }
+    }
+    Rectangle {
+        width: parent.width; height: parent.height;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.hot || root.active ? Theme.glass-border : transparent;
+        background: touch.pressed ? Theme.glass-pressed : root.hot || root.active ? Theme.glass-hover : transparent;
+        animate background, border-color { duration: touch.pressed ? Motion.micro : Motion.fast; easing: Motion.standard; }
+        transform-scale: touch.pressed ? 0.97 : 1;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        animate transform-scale { duration: Motion.fast; easing: Motion.standard; }
+        HorizontalLayout {
+            padding-left: 8px; padding-right: 8px; spacing: 7px; alignment: center;
+            VerticalLayout { alignment: center; horizontal-stretch: 0;
+                Image { source: root.icon; width: 16px; height: 16px; colorize: root.hot || root.active ? Theme.text-primary : Theme.text-secondary; accessible-role: none; }
+            }
+            if !root.compact: Text {
+                text: root.label; font-size: 11px; color: root.hot || root.active ? Theme.text-primary : Theme.text-secondary;
+                vertical-alignment: center; horizontal-stretch: 0;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.tooltip("", 0px, 0px); root.clicked(); }
+    }
+}

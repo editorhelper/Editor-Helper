@@ -1,0 +1,496 @@
+// Страница ресурса (Views/ResourceDetailView.xaml): заголовок с возвратом, метки, другие
+// версии, описание, сведения, ссылки, теги; внизу закреплённый блок установки.
+//
+// Движение: обложка прилетает из карточки каталога (перелёт ведёт главное окно), остальное
+// входит каскадом — шапка, содержимое, блок установки; при возврате страница быстро гаснет,
+// а обложка улетает обратно в карточку.
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { PrimaryButton, GlassButton, Glyph, Chip, SlimProgress, Spinner, IconButton } from "widgets.slint";
+import { Scroller } from "scroll.slint";
+import { DetailData, VersionChoice } from "types.slint";
+import { AnimatedCover } from "cover.slint";
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong;
+    height: 30px;
+    border-radius: 15px;
+    background: Theme.glass;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text { text: root.text; font-size: 12px; font-weight: root.strong ? 500 : 400; color: root.strong ? Theme.text-primary : Theme.text-secondary; vertical-alignment: center; }
+    }
+}
+
+// Переключатель версии: подпись, размер, отметка установленной.
+// Выбор — заливка проявляется, чип чуть сжимается при нажатии и возвращается пружиной.
+component VersionChip inherits Rectangle {
+    in property <VersionChoice> choice;
+    callback chosen(string);
+    height: 34px;
+    border-radius: 10px;
+    border-width: 1px;
+    background: root.choice.selected ? Theme.accent-gradient : t.has-hover ? Theme.primary-hover : Theme.glass;
+    border-color: root.choice.selected ? transparent : t.has-hover ? Theme.primary-hover-border : Theme.glass-border;
+    animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+    property <bool> down: t.pressed;
+    transform-scale: root.down ? 0.96 : 1;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    animate transform-scale { duration: root.down ? Motion.micro : Motion.emphasized; easing: root.down ? Motion.standard : Motion.spring; }
+    accessible-role: button;
+    accessible-label: root.choice.label;
+    accessible-item-selected: root.choice.selected;
+    accessible-action-default => { root.chosen(root.choice.id); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        if root.choice.installed: Glyph { text: Icons.check; font-size: 11px; color: root.choice.selected ? Theme.on-accent : Theme.success; }
+        Text {
+            text: root.choice.label;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: root.choice.selected ? Theme.on-accent : Theme.text-primary;
+            animate color { duration: Motion.base; easing: Motion.standard; }
+            vertical-alignment: center;
+        }
+        if root.choice.size != "": Text { text: root.choice.size; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+    }
+    t := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(root.choice.id); } }
+}
+
+component Heading inherits Text {
+    font-size: 18px;
+    font-weight: 600;
+    color: Theme.text-primary;
+}
+
+// Ряд чипов с переносом: раскладка по строкам считается из ширины
+component ChipFlow inherits Rectangle {
+    in property <[VersionChoice]> items;
+    in property <string> prefix;
+    callback chosen(string);
+    // Подпись слева отдельной колонкой: все строки чипов начинаются ровно под первым чипом.
+    // Отступ между чипами — внутри обёртки каждого чипа: скрытые чипы других строк
+    // имеют нулевую ширину и не сдвигают видимые. Высота не сжимается: строки не наезжают.
+    preferred-height: flow.preferred-height;
+    min-height: flow.preferred-height;
+    flow := HorizontalLayout {
+        spacing: 10px;
+        if root.prefix != "": VerticalLayout {
+            alignment: start;
+            Text { text: root.prefix; height: 34px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+            for row-index in ceil(root.items.length / 6): HorizontalLayout {
+                spacing: 0;
+                alignment: start;
+                for c[i] in root.items: Rectangle {
+                    property <bool> here: i >= row-index * 6 && i < row-index * 6 + 6;
+                    visible: here;
+                    width: here ? chip.preferred-width + (i == row-index * 6 + 5 || i == root.items.length - 1 ? 0 : 8px) : 0;
+                    // Высота чипа задана им самим (34px), а не текстом внутри
+                    height: chip.height;
+                    chip := VersionChip {
+                        x: 0;
+                        width: self.preferred-width;
+                        choice: c;
+                        chosen(id) => { root.chosen(id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DetailPage inherits Rectangle {
+    in property <DetailData> data;
+    // Обложка в шапке скрыта, пока к ней летит обложка из карточки
+    in property <bool> cover-hidden;
+    // Возврат в каталог начался: страница гаснет
+    in property <bool> leaving;
+    callback back();
+    callback primary();
+    callback secondary();
+    callback cancel();
+    callback favorite();
+    callback version(string);
+    callback delete-files();
+    callback uninstall();
+    callback open-folder();
+    callback copy(string);
+    callback open-url(string);
+    // Где в окне лежит обложка шапки: туда прилетает обложка из карточки
+    callback cover-rect(length, length, length, length);
+
+    property <bool> shown: false;
+    // Страница открылась с перелётом обложки из карточки (обложка в шапке пока скрыта)
+    property <bool> flown: false;
+    init => { root.flown = root.cover-hidden; }
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; root.shown = true; measure.running = true; } }
+    measure := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.cover-rect(cover-box.absolute-position.x, cover-box.absolute-position.y, cover-box.width, cover-box.height);
+        }
+    }
+    opacity: root.leaving ? 0 : 1;
+    animate opacity { duration: Motion.fast; easing: Motion.exit; }
+    // Погасшая страница не перехватывает клики: каталог под ней уже живой, пока обложка летит
+    visible: !root.leaving || self.opacity > 0.02;
+
+    VerticalLayout {
+        spacing: 0;
+        // Заголовок
+        header := Rectangle {
+            background: Theme.bg-secondary;
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: Motion.base; easing: Motion.standard; }
+            border-width: 1px;
+            border-color: Theme.divider;
+            border-radius: 14px;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 18px;
+                padding-bottom: 18px;
+                spacing: 0;
+                VerticalLayout {
+                    alignment: center;
+                    GlassButton {
+                        small: true;
+                        icon: Icons.back;
+                        text: "";
+                        pad-x: 12px;
+                        accessible-label: @tr("Back to catalog");
+                        clicked => { root.back(); }
+                    }
+                }
+                Rectangle { width: 16px; }
+                // Обложка программы — та же, что в каталоге, целиком (16:9). Место под неё
+                // есть всегда (без обложки — нулевой ширины): к нему прилетает обложка карточки
+                cover-box := Rectangle {
+                    width: root.data.has-cover ? 256px : 0;
+                    // Без обложки шапка не держит под неё пустое место
+                    height: root.data.has-cover ? 144px : 0;
+                    visible: root.data.has-cover;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: cover-touch.has-hover ? Theme.glass-border-bright : Theme.glass-border;
+                    clip: true;
+                    animate border-color { duration: Motion.base; easing: Motion.standard; }
+                    opacity: root.cover-hidden ? 0 : 1;
+                    AnimatedCover {
+                        source: root.data.cover;
+                        has-cover: root.data.has-cover;
+                        art: root.data.art;
+                        // Обложка прилетела из карточки — сцена уже собрана и только оживает;
+                        // открыли без перелёта — собирается слой за слоем
+                        entrance: root.flown ? 2 : 1;
+                        play: !root.cover-hidden && root.shown;
+                        ambient: true;
+                        active: cover-touch.has-hover;
+                        pointer-x: cover-touch.mouse-x;
+                        pointer-y: cover-touch.mouse-y;
+                    }
+                    cover-touch := TouchArea { }
+                }
+                Rectangle { width: root.data.has-cover ? 16px : 0; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    // Название въезжает вслед за обложкой
+                    opacity: root.shown ? 1 : 0;
+                    animate opacity { duration: Motion.base; delay: Theme.motion ? 60ms : 0ms; easing: Motion.standard; }
+                    Text { text: root.data.title; font-size: 26px; font-weight: 300; color: Theme.text-primary; wrap: word-wrap; }
+                    if root.data.author != "": Text { text: root.data.author; font-size: 13px; color: Theme.text-secondary; }
+                }
+            }
+        }
+
+        // Содержимое: проявляется и поднимается после шапки
+        body := Scroller {
+            vertical-stretch: 1;
+            content-height: content.preferred-height + 34px;
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: Motion.base; delay: Theme.motion ? 110ms : 0ms; easing: Motion.standard; }
+            content := VerticalLayout {
+                x: 4px;
+                y: 18px + (root.shown ? 0 : 14px);
+                animate y { duration: Motion.page; delay: Theme.motion ? 110ms : 0ms; easing: Motion.enter; }
+                width: parent.width - 18px;
+                height: self.preferred-height;
+                spacing: 0;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    padding-bottom: 26px;
+                    Pill { text: root.data.kind; strong: true; }
+                    if root.data.application != "": Pill { text: root.data.application; }
+                    if root.data.version != "": Pill { text: root.data.version; }
+                }
+                if root.data.others.length > 1: VerticalLayout {
+                    padding-bottom: 20px;
+                    spacing: 10px;
+                    ChipFlow { prefix: @tr("Other versions:"); items: root.data.others; chosen(id) => { root.version("other:" + id); } }
+                }
+                Heading { text: @tr("Description"); }
+                Rectangle { height: 12px; }
+                Text { text: root.data.description; font-size: 14px; color: Theme.text-secondary; wrap: word-wrap; }
+                Rectangle { height: 32px; }
+                if root.data.long-description != "": VerticalLayout {
+                    padding-bottom: 32px;
+                    Heading { text: @tr("Features"); }
+                    Rectangle { height: 12px; }
+                    Text { text: root.data.long-description; font-size: 14px; color: Theme.text-secondary; wrap: word-wrap; }
+                }
+                Heading { text: @tr("Details"); }
+                Rectangle { height: 12px; }
+                Rectangle {
+                    background: Theme.card-surface;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+                    border-radius: 14px;
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 10px;
+                        for fact in root.data.facts: HorizontalLayout {
+                            spacing: 16px;
+                            Text { text: fact.label; font-size: 13px; color: Theme.text-muted; width: 200px; }
+                            Text { text: fact.value; font-size: 13px; color: Theme.text-primary; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                    }
+                }
+                Rectangle { height: 32px; }
+                if root.data.links.length > 0: VerticalLayout {
+                    padding-bottom: 32px;
+                    spacing: 10px;
+                    Heading { text: @tr("Links"); }
+                    for link in root.data.links: HorizontalLayout {
+                        alignment: start;
+                        GlassButton { small: true; icon: Icons.link; text: link.title; clicked => { root.open-url(link.url); } }
+                    }
+                }
+                if root.data.tags.length > 0: VerticalLayout {
+                    spacing: 12px;
+                    padding-bottom: 8px;
+                    Heading { text: @tr("Tags"); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for tag in root.data.tags: Chip { text: tag; }
+                    }
+                }
+            }
+        }
+
+        // Закреплённый блок установки: выезжает снизу последним
+        actions := Rectangle {
+            background: Theme.bg-secondary;
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: Motion.base; delay: Theme.motion ? 160ms : 0ms; easing: Motion.standard; }
+            Rectangle { y: 0; height: 1px; background: Theme.divider; }
+            VerticalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 14px;
+                if root.data.versions.length > 1: ChipFlow { prefix: @tr("Version:"); items: root.data.versions; chosen(id) => { root.version(id); } }
+                HorizontalLayout {
+                    spacing: 20px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        min-width: 160px;
+                        horizontal-stretch: 1;
+                        if root.data.size-text != "": Text { text: root.data.size-text; font-size: 13px; color: Theme.text-muted; overflow: elide; }
+                        if root.data.message != "": HorizontalLayout {
+                            spacing: 7px;
+                            alignment: start;
+                            // Установлено: галочка появляется пружиной — короткое подтверждение
+                            if root.data.installed && !root.data.busy && !root.data.message-error: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 16px;
+                                    height: 16px;
+                                    border-radius: 8px;
+                                    background: Theme.accent;
+                                    property <bool> popped: false;
+                                    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.popped = true; } }
+                                    transform-scale: self.popped ? 1 : 0.2;
+                                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                                    opacity: self.popped ? 1 : 0;
+                                    animate transform-scale { duration: Theme.motion ? 420ms : 0ms; easing: Motion.spring; }
+                                    animate opacity { duration: Motion.fast; easing: Motion.standard; }
+                                    Path {
+                                        width: 10px; height: 10px; viewbox-width: 14; viewbox-height: 14;
+                                        commands: "M 3 7.2 L 5.8 10 L 11 4.4";
+                                        stroke: Theme.on-accent; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent;
+                                    }
+                                }
+                            }
+                            // Ошибка: короткая метка слева, без тряски
+                            if root.data.message-error: Rectangle {
+                                width: 3px;
+                                border-radius: 1.5px;
+                                background: Theme.text-primary;
+                            }
+                            message := Text {
+                                text: root.data.message;
+                                font-size: 12px;
+                                color: root.data.message-error ? Theme.text-primary : Theme.text-secondary;
+                                font-weight: root.data.message-error ? 600 : 400;
+                                wrap: word-wrap;
+                                max-width: 560px;
+                                // Смена сообщения (этапы установки) — мягкая замена текста
+                                opacity: 0.35 + 0.65 * root.message-in;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        if root.data.status-detail != "": Text { text: root.data.status-detail; font-size: 11.5px; color: Theme.text-muted; overflow: elide; }
+                        if root.data.busy: VerticalLayout {
+                            padding-top: 6px;
+                            SlimProgress { value: root.data.progress; indeterminate: root.data.indeterminate; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: end;
+                        if root.data.can-delete-files && !root.data.busy: GlassButton {
+                            large: true;
+                            text: root.data.delete-files-label;
+                            clicked => { root.delete-files(); }
+                        }
+                        if root.data.busy: GlassButton {
+                            large: true;
+                            min-width: 104px;
+                            text: root.data.cancel-label;
+                            enabled: root.data.cancel-enabled;
+                            clicked => { root.cancel(); }
+                        }
+                        if root.data.downloaded-path != "" && !root.data.busy: GlassButton {
+                            large: true;
+                            icon: Icons.folder;
+                            text: @tr("Show in folder");
+                            clicked => { root.open-folder(); }
+                        }
+                        // «Удалить» — рядом с «Переустановить»: только для установленной версии
+                        if root.data.can-uninstall && !root.data.busy: GlassButton {
+                            large: true;
+                            icon: Icons.delete;
+                            text: @tr("Uninstall");
+                            clicked => { root.uninstall(); }
+                        }
+                        if root.data.secondary-visible: GlassButton {
+                            large: true;
+                            min-width: 152px;
+                            text: root.data.secondary-label;
+                            enabled: !root.data.busy;
+                            clicked => { root.secondary(); }
+                        }
+                        if root.data.primary-visible: PrimaryButton {
+                            large: true;
+                            min-width: 152px;
+                            text: root.data.primary-label;
+                            enabled: root.data.primary-enabled;
+                            clicked => { root.primary(); }
+                        }
+                        if root.data.can-favorite: IconButton {
+                            size: 40px;
+                            icon: root.data.favorite ? Icons.heart-filled : Icons.heart;
+                            toggled: root.data.favorite;
+                            label: root.data.favorite ? @tr("Remove from saved") : @tr("Save");
+                            clicked => { root.favorite(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Смена текста сообщения: новый текст проявляется
+    property <float> message-in: 1;
+    animate message-in { duration: Motion.emphasized; easing: Motion.enter; }
+    property <string> last-message: root.data.message;
+    changed last-message => {
+        root.message-in = 0;
+        message-swap.running = true;
+    }
+    message-swap := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.message-in = 1;
+        }
+    }
+
+    // Инструкция ручной установки поверх страницы
+    if root.data.instructions-open: Rectangle {
+        property <bool> shown: false;
+        Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+        Rectangle {
+            background: #000000CC;
+            opacity: parent.shown ? 1 : 0;
+            animate opacity { duration: Motion.base; easing: Motion.standard; }
+        }
+        TouchArea { }
+        Rectangle {
+            width: min(620px, root.width - 48px);
+            height: min(520px, box.preferred-height);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2 + (parent.shown ? 0 : 16px);
+            animate y { duration: Motion.emphasized; easing: Motion.enter; }
+            opacity: parent.shown ? 1 : 0;
+            animate opacity { duration: Motion.base; easing: Motion.standard; }
+            background: Theme.bg-elevated;
+            border-width: 1px;
+            border-color: Theme.glass-border-bright;
+            border-radius: 14px;
+            box := VerticalLayout {
+                padding: 24px;
+                spacing: 10px;
+                Text { text: @tr("Manual Installation"); font-size: 18px; font-weight: 600; color: Theme.text-primary; }
+                Text { text: root.data.instructions-summary; font-size: 13.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                Rectangle {
+                    background: Theme.bg-secondary;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    vertical-stretch: 1;
+                    min-height: 120px;
+                    clip: true;
+                    TextInput {
+                        x: 14px;
+                        y: 14px;
+                        width: parent.width - 28px;
+                        height: parent.height - 28px;
+                        text: root.data.instructions;
+                        read-only: true;
+                        wrap: word-wrap;
+                        font-family: "Consolas";
+                        font-size: 12.5px;
+                        color: Theme.text-secondary;
+                        selection-background-color: Theme.selection;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    padding-top: 6px;
+                    GlassButton { small: true; text: @tr("Copy instructions"); clicked => { root.copy(root.data.instructions); } }
+                    GlassButton { small: true; text: @tr("Open application folder"); clicked => { root.open-folder(); } }
+                    PrimaryButton { small: true; text: @tr("Close"); clicked => { root.version("close-instructions"); } }
+                }
+            }
+        }
+    }
+}

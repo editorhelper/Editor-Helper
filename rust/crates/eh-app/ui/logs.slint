@@ -1,0 +1,127 @@
+import { Theme, Motion } from "theme.slint";
+import { GlassButton, SearchBox } from "widgets.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct LogRow { time: string, level: string, component: string, message: string }
+
+component LevelChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <length> chip-width: 58px;
+    callback toggled(bool);
+    width: root.chip-width; height: 30px;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: 7px; border-width: 1px;
+    border-color: root.checked ? Theme.glass-border-bright : Theme.glass-border;
+    background: touch.pressed ? Theme.glass-pressed : root.checked ? #FFFFFF14 : touch.has-hover ? Theme.glass-hover : transparent;
+    animate background, border-color { duration: Motion.fast; easing: Motion.standard; }
+    accessible-role: checkbox; accessible-label: root.text; accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    Text { text: root.text; font-size: 11px; font-family: "Consolas";
+        color: root.checked ? Theme.text-primary : Theme.text-muted;
+        vertical-alignment: center; horizontal-alignment: center; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
+}
+
+// Поля строк только для чтения: выделение мышью и Ctrl+C поддерживаются Slint.
+component SelectableLogText inherits TextInput {
+    accessible-label: "Log: " + self.text;
+    read-only: true;
+    font-family: "Consolas"; font-size: 12px;
+    color: Theme.text-secondary;
+    selection-background-color: Theme.selection;
+    selection-foreground-color: Theme.text-primary;
+}
+
+export component LogConsole inherits Rectangle {
+    in property <bool> opened;
+    in property <[LogRow]> rows;
+    in property <int> revision;
+    in property <string> status;
+    out property <float> scroll-offset: view.content-y / 1px;
+    in-out property <string> query;
+    in-out property <bool> info: true;
+    in-out property <bool> warn: true;
+    in-out property <bool> error: true;
+    in-out property <bool> debug: true;
+    in-out property <bool> follow: true;
+    callback close();
+    callback filter();
+    callback action(string);
+    property <float> presence: root.opened ? 1 : 0;
+    animate presence { duration: Motion.emphasized; easing: Motion.enter; }
+    visible: root.presence > 0.001;
+    opacity: root.presence;
+    y: (1 - root.presence) * 28px;
+    background: #0B0B0B;
+    border-width: 1px;
+    border-color: Theme.glass-border-bright;
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+    clip: true;
+    TouchArea { }
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => { if (e.text == Key.Escape) { root.close(); return accept; } reject }
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 10px;
+            Text { text: @tr("Logs"); width: 46px; horizontal-stretch: 0; font-size: 16px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+            if root.width > 1000px: Text { text: "UTC / Editor Helper"; width: 140px; horizontal-stretch: 0; color: Theme.text-muted; font-size: 11px; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            GlassButton { text: @tr("Copy"); width: 124px; height: 30px; small: true; clicked => { root.action("copy"); } }
+            GlassButton { text: @tr("Open log folder"); width: 124px; height: 30px; small: true; clicked => { root.action("folder"); } }
+            GlassButton { text: @tr("Export logs"); width: 124px; height: 30px; small: true; clicked => { root.action("export"); } }
+            GlassButton { text: @tr("Clear view"); width: 124px; height: 30px; small: true; clicked => { root.action("clear"); } }
+            GlassButton { text: "×"; width: 32px; height: 30px; small: true; clicked => { root.close(); } accessible-label: @tr("Close logs"); }
+        }
+        HorizontalLayout {
+            height: 40px; spacing: 8px;
+            SearchBox { text <=> root.query; min-width: 220px; placeholder: @tr("Search logs"); clear-label: @tr("Clear search"); edited(_) => { root.filter(); } escape => { root.close(); } horizontal-stretch: 1; }
+            VerticalLayout { width: 58px; horizontal-stretch: 0; alignment: center; LevelChip { text: "INFO"; checked: root.info; toggled(v) => { root.info = v; root.filter(); } } }
+            VerticalLayout { width: 58px; horizontal-stretch: 0; alignment: center; LevelChip { text: "WARN"; checked: root.warn; toggled(v) => { root.warn = v; root.filter(); } } }
+            VerticalLayout { width: 58px; horizontal-stretch: 0; alignment: center; LevelChip { text: "ERROR"; checked: root.error; toggled(v) => { root.error = v; root.filter(); } } }
+            VerticalLayout { width: 58px; horizontal-stretch: 0; alignment: center; LevelChip { text: "DEBUG"; checked: root.debug; toggled(v) => { root.debug = v; root.filter(); } } }
+            VerticalLayout { width: 144px; horizontal-stretch: 0; alignment: center; LevelChip { chip-width: 144px; text: @tr("Auto-scroll"); checked: root.follow; toggled(v) => { root.follow = v; root.filter(); } } }
+        }
+        HorizontalLayout {
+            height: 20px; spacing: 12px; padding-right: 14px;
+            Text { text: "UTC"; width: 96px; color: Theme.text-muted; font-size: 10px; }
+            Text { text: @tr("Level"); width: 50px; color: Theme.text-muted; font-size: 10px; }
+            Text { text: @tr("Component"); width: 132px; color: Theme.text-muted; font-size: 10px; }
+            Text { text: @tr("Message"); horizontal-stretch: 1; color: Theme.text-muted; font-size: 10px; }
+        }
+        Rectangle { height: 1px; background: Theme.divider; }
+        view := ListView {
+            vertical-stretch: 1;
+                for row in root.rows: Rectangle {
+                    height: max(measure.preferred-height, component-measure.preferred-height) + 12px;
+                    min-height: 30px;
+                    background: row.level == "ERROR" ? #FFFFFF09 : transparent;
+                    HorizontalLayout {
+                        padding-top: 6px; padding-bottom: 6px; padding-right: 14px; spacing: 12px;
+                        SelectableLogText { text: row.time; width: 96px; single-line: true; color: Theme.text-muted; }
+                        SelectableLogText { text: row.level; width: 50px; single-line: true; font-weight: row.level == "ERROR" ? 700 : 400; color: row.level == "ERROR" || row.level == "WARN" ? Theme.text-primary : Theme.text-muted; }
+                        component := Rectangle { width: 132px;
+                            component-measure := Text { text: row.component; width: parent.width; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; opacity: 0; }
+                            SelectableLogText { text: row.component; width: parent.width; height: parent.height; wrap: word-wrap; }
+                        }
+                        message := Rectangle { horizontal-stretch: 1;
+                            measure := Text { text: row.message; width: parent.width; font-family: "Consolas"; font-size: 12px; wrap: word-wrap; opacity: 0; }
+                            SelectableLogText { text: row.message; width: parent.width; height: parent.height; color: Theme.text-primary; wrap: word-wrap; }
+                        }
+                    }
+                }
+        }
+        Text { text: root.status; color: Theme.text-muted; font-size: 11px; overflow: elide; }
+    }
+    changed revision => { if (root.follow) { scroll-later.running = true; } }
+    scroll-later := Timer {
+        interval: 16ms; running: false;
+        triggered => { self.running = false; if (root.follow) { view.ensure-row-visible(root.rows.length - 1, ScrollBehavior.instant); } }
+    }
+}

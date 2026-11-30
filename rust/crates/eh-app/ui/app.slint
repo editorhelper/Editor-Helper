@@ -1,0 +1,1329 @@
+// Главное окно Editor Helper (повторяет MainWindow.xaml): живой космический фон,
+// верхняя панель с логотипом и кнопками окна, боковое меню, страницы, вход, уведомления.
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { NavButton, NavHeader, NavSeparator, CaptionButton, GlassButton, PrimaryButton, Glyph, SlimProgress, Toggle } from "widgets.slint";
+import { Scroller } from "scroll.slint";
+import { HeaderActionButton } from "header-action.slint";
+import { CoverRequests } from "cover.slint";
+export { CoverRequests }
+import { HomePage } from "home.slint";
+import { CatalogPage } from "catalog.slint";
+import { SettingsPage } from "settings.slint";
+import { AuthOverlay } from "auth.slint";
+import { DetailPage } from "detail.slint";
+import { AdminPage, AdminEditor } from "admin.slint";
+import { InstalledPage } from "installed.slint";
+import { LogConsole, LogRow } from "logs.slint";
+export { LogRow }
+import { Page, CardData, CardRow, Section, Toast, MenuItem, AuthStage, SettingsData, UpdateState, DetailData, DetailFact, VersionChoice, LinkItem, AdminRow, Choice, EditorData, PackageForm, AutoStat, AutoItem, InstalledItem, HomeItem, AdminUserCard, ConfirmItem } from "types.slint";
+
+export { Theme, Page, CardData, CardRow, Section, Toast, MenuItem, AuthStage, SettingsData, UpdateState, DetailData, DetailFact, VersionChoice, LinkItem, AdminRow, Choice, EditorData, PackageForm, AutoStat, AutoItem, InstalledItem, HomeItem, AdminUserCard, ConfirmItem }
+
+// Всплывающее уведомление справа внизу. Входит справа с затуханием, тонкая полоса внизу
+// показывает, сколько ему осталось. Уходя, уезжает вправо, а его место в стопке плавно
+// схлопывается — соседние уведомления съезжают, а не прыгают.
+component ToastView inherits Rectangle {
+    in property <Toast> toast;
+    callback dismiss(int);
+    property <bool> shown: false;
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; root.shown = true; root.life = 0; } }
+    property <float> presence: root.shown && !root.toast.leaving ? 1 : 0;
+    animate presence { duration: root.toast.leaving ? Motion.base : Motion.emphasized; easing: root.toast.leaving ? Motion.exit : Motion.enter; }
+    property <float> room: root.shown && !root.toast.leaving ? 1 : 0;
+    animate room { duration: Motion.emphasized; easing: Motion.standard; delay: root.toast.leaving ? 90ms : 0ms; }
+    property <float> life: 1;
+    animate life { duration: Theme.motion ? 3800ms : 0ms; easing: linear; }
+
+    width: min(380px, card.preferred-width);
+    // Место в стопке вместе с зазором: при уходе схлопывается целиком
+    height: (card.preferred-height + 10px) * root.room;
+    clip: true;
+    accessible-role: text;
+    accessible-label: root.toast.text;
+
+    card := Rectangle {
+        x: (1 - root.presence) * 28px;
+        y: 10px;
+        width: parent.width;
+        height: self.preferred-height;
+        opacity: root.presence;
+        background: #101010F4;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: root.toast.accent ? Theme.glass-border-bright : Theme.glass-border;
+        preferred-width: layout.preferred-width;
+        preferred-height: layout.preferred-height;
+        clip: true;
+        TouchArea { clicked => { root.dismiss(root.toast.id); } }
+        layout := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 13px;
+            spacing: 10px;
+            Rectangle {
+                width: 3px;
+                border-radius: 1.5px;
+                background: root.toast.accent ? Theme.accent : Theme.text-muted;
+            }
+            Text { text: root.toast.text; font-size: 12.5px; color: Theme.text-primary; wrap: word-wrap; max-width: 330px; vertical-alignment: center; }
+        }
+        // Оставшееся время уведомления
+        Rectangle {
+            x: 0;
+            y: parent.height - 2px;
+            height: 2px;
+            width: parent.width * root.life;
+            background: root.toast.accent ? #FFFFFF59 : #FFFFFF26;
+        }
+    }
+}
+
+// Меню у кнопки аккаунта. Раскрывается из угла под кнопкой: прозрачность, небольшое
+// увеличение от точки привязки и сдвиг вниз; закрывается быстрее, чем открывается.
+component PopupMenu inherits Rectangle {
+    in property <[MenuItem]> items;
+    in property <string> header;
+    in property <string> subheader;
+    in property <image> subheader-icon;
+    in property <bool> subheader-has-icon;
+    in property <string> telegram-id;
+    callback copy-telegram-id();
+    // 0..1: насколько меню раскрыто (ведёт окно); interactive — можно выбирать пункты
+    in property <float> presence: 1;
+    in property <bool> interactive: true;
+    callback chosen(string);
+    opacity: root.presence;
+    transform-scale: 0.96 + 0.04 * root.presence;
+    transform-origin: { x: self.width - 24px, y: 0 };
+    width: root.telegram-id != "" ? 300px : 280px;
+    height: layout.preferred-height;
+    background: #0E0E0EF8;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.glass-border-bright;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #000000B0;
+    drop-shadow-offset-y: 10px;
+    TouchArea { }
+    layout := VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        y: (1 - root.presence) * -6px;
+        padding: 6px;
+        spacing: 2px;
+        if root.header != "": VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 2px;
+            Text { text: root.header; font-size: 13px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+            if root.subheader != "": HorizontalLayout {
+                spacing: 6px;
+                if root.subheader-has-icon: VerticalLayout {
+                    alignment: center;
+                    Image { source: root.subheader-icon; width: 12px; height: 12px; colorize: Theme.text-muted; accessible-role: none; }
+                }
+                Text { text: root.subheader; font-size: 11px; color: Theme.text-muted; overflow: elide; horizontal-stretch: 1; }
+            }
+        }
+        if root.telegram-id != "": HorizontalLayout {
+            height: 36px;
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 8px;
+            Text {
+                text: "Telegram ID: " + root.telegram-id;
+                font-family: "Consolas"; font-size: 12px;
+                color: Theme.text-secondary; vertical-alignment: center;
+                horizontal-stretch: 1; accessible-label: self.text;
+            }
+            VerticalLayout {
+                width: 28px; horizontal-stretch: 0; alignment: center;
+                Rectangle {
+                width: 28px; height: 28px;
+                border-radius: 6px; border-width: 1px; border-color: Theme.glass-border;
+                background: copy-touch.pressed ? Theme.glass-pressed : copy-touch.has-hover ? Theme.glass-hover : transparent;
+                animate background { duration: Motion.fast; easing: Motion.standard; }
+                accessible-role: button; accessible-label: @tr("Copy Telegram ID");
+                accessible-action-default => { if root.interactive { root.copy-telegram-id(); } }
+                Image { source: @image-url("img/icons/copy.svg"); width: 14px; height: 14px;
+                    x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                    colorize: Theme.text-secondary; accessible-role: none; }
+                copy-touch := TouchArea { enabled: root.interactive; mouse-cursor: pointer; clicked => { root.copy-telegram-id(); } }
+                }
+            }
+        }
+        if root.header != "": Rectangle { height: 1px; background: Theme.divider; }
+        for item[i] in root.items: Rectangle {
+            height: 36px;
+            border-radius: 8px;
+            background: t.pressed ? Theme.glass-pressed : t.has-hover ? Theme.glass-hover : transparent;
+            animate background { duration: t.pressed ? Motion.micro : Motion.fast; easing: Motion.standard; }
+            accessible-role: button;
+            accessible-label: item.text;
+            accessible-action-default => { if (root.interactive) { root.chosen(item.id); } }
+            // Пункты проявляются каскадом вслед за раскрытием
+            opacity: max(0, min(1, root.presence * 1.6 - i * 0.12));
+            HorizontalLayout {
+                padding-left: 10px + (t.has-hover ? 2px : 0);
+                animate padding-left { duration: Motion.base; easing: Motion.soft-spring; }
+                padding-right: 12px;
+                spacing: 10px;
+                Glyph { text: item.icon; font-size: 13px; width: 18px; color: item.accent || t.has-hover ? Theme.text-primary : Theme.text-secondary; }
+                Text { text: item.text; font-size: 12.5px; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if item.hint != "": Text { text: item.hint; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+            }
+            t := TouchArea { enabled: root.interactive; mouse-cursor: pointer; clicked => { root.chosen(item.id); } }
+        }
+    }
+}
+
+// Модальный вопрос: «Удалить карточку?», «Закрыть во время установки?». Затемнение
+// проявляется, окно поднимается и чуть увеличивается до места; уход — быстрее и вниз.
+// Пока окно уходит, его кнопки уже не нажимаются, а клики мимо него проходят к странице.
+component ConfirmDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <string> ok-text;
+    in property <string> cancel-text;
+    in property <string> extra-text;
+    // Знак диалога: "" — без знака, иначе missing, version, unknown
+    in property <string> icon;
+    // Пункты, которые можно снять (пусто — обычный вопрос)
+    in property <[ConfirmItem]> items;
+    in property <float> presence: 1;
+    in property <bool> interactive: true;
+    callback answer(string);
+    callback item-toggled(int, bool);
+    Rectangle {
+        background: #000000B8;
+        opacity: root.presence;
+    }
+    // Пока диалог открыт, клики мимо него не проходят; уходящий диалог их уже не держит
+    TouchArea { enabled: root.interactive; }
+    FocusScope {
+        focus-on-click: false;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape && root.interactive) { root.answer("cancel"); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        width: min(root.items.length > 0 ? 540px : 440px, root.width - 64px);
+        // В низком окне текст и перечень прокручиваются, кнопки остаются видны
+        height: min(box.preferred-height, root.height - 24px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (1 - root.presence) * 16px;
+        opacity: root.presence;
+        transform-scale: 0.97 + 0.03 * root.presence;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        background: Theme.bg-tertiary;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.card-border-rest;
+        clip: true;
+        box := VerticalLayout {
+            padding: 26px;
+            padding-right: 12px;
+            spacing: 0;
+            body-scroll := Scroller {
+                content-height: body.preferred-height;
+                preferred-height: body.preferred-height;
+                min-height: 80px;
+                vertical-stretch: 1;
+                body := VerticalLayout {
+                    width: body-scroll.width - 14px;
+                    spacing: 10px;
+                    if root.icon != "": HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: 44px;
+                            height: 44px;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: Theme.glass-border-bright;
+                            background: Theme.glass;
+                            // Знак проявляется чуть позже окна
+                            opacity: max(0, root.presence * 1.4 - 0.4);
+                            Image {
+                                width: 22px;
+                                height: 22px;
+                                colorize: Theme.text-primary;
+                                accessible-role: none;
+                                source: root.icon == "missing" ? @image-url("img/icons/app-missing.svg")
+                                    : root.icon == "version" ? @image-url("img/icons/app-version.svg")
+                                    : root.icon == "remove" ? @image-url("img/icons/app-remove.svg")
+                                    : root.icon == "blocked" ? @image-url("img/icons/app-blocked.svg")
+                                    : @image-url("img/icons/app-unknown.svg");
+                            }
+                        }
+                    }
+                    Text { text: root.title; font-size: 17px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; }
+                    Text { text: root.message; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+                    if root.items.length > 0: Rectangle {
+                        background: Theme.glass;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.glass-border;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+                            for item[i] in root.items: Toggle {
+                                text: item.text;
+                                hint: item.hint;
+                                hint-is-path: true;
+                                checked: item.checked;
+                                toggled(v) => { root.item-toggled(i, v); }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 22px;
+                padding-right: 14px;
+                spacing: 10px;
+                alignment: end;
+                if root.extra-text != "": GlassButton { text: root.extra-text; clicked => { root.answer("extra"); } }
+                if root.cancel-text != "": GlassButton { text: root.cancel-text; clicked => { root.answer("cancel"); } }
+                PrimaryButton { text: root.ok-text; clicked => { root.answer("ok"); } }
+            }
+        }
+        // Окно уходит — его кнопки уже не нажимаются, вид не меняется
+        if !root.interactive: TouchArea { }
+    }
+}
+
+// Обязательное обновление: версии, заметки, прогресс. Кнопки «Позже» нет — закрыть окно
+// без обновления значит закрыть приложение (как Views/UpdateDialog в C#).
+component UpdateDialogView inherits Rectangle {
+    in property <string> current;
+    in property <string> next;
+    in property <string> notes;
+    in property <string> progress-text;
+    in property <float> progress;
+    in property <bool> busy;
+    in property <string> button;
+    callback go();
+    callback close();
+    background: #000000C8;
+    TouchArea { }
+    Rectangle {
+        width: min(520px, root.width - 64px);
+        height: min(root.height - 64px, box.preferred-height);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.bg-tertiary;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Theme.glass-border-bright;
+        clip: true;
+        box := VerticalLayout {
+            padding: 28px;
+            spacing: 12px;
+            Text { text: @tr("Update Available!"); font-size: 22px; font-weight: 300; color: Theme.text-primary; }
+            Text { text: @tr("A new version of Editor Helper is out."); font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 24px;
+                VerticalLayout { Text { text: @tr("Current version"); font-size: 11px; color: Theme.text-muted; } Text { text: root.current; font-size: 15px; color: Theme.text-secondary; } }
+                VerticalLayout { Text { text: @tr("New version"); font-size: 11px; color: Theme.text-muted; } Text { text: root.next; font-size: 15px; font-weight: 600; color: Theme.text-primary; } }
+            }
+            Text { text: @tr("What's new"); font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+            Rectangle {
+                background: Theme.glass;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.glass-border;
+                min-height: 80px;
+                max-height: 260px;
+                clip: true;
+                VerticalLayout {
+                    padding: 14px;
+                    Text { text: root.notes; font-size: 12.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                }
+            }
+            if root.progress-text != "": VerticalLayout {
+                spacing: 8px;
+                SlimProgress { value: root.progress; indeterminate: root.busy && root.progress <= 0; }
+                Text { text: root.progress-text; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 10px;
+                padding-top: 6px;
+                GlassButton { text: @tr("Close Editor Helper"); enabled: !root.busy; clicked => { root.close(); } }
+                PrimaryButton { text: root.button; enabled: !root.busy; clicked => { root.go(); } }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Editor Helper";
+    icon: @image-url("img/avatar.png");
+    preferred-width: 1400px;
+    preferred-height: 860px;
+    min-width: 900px;
+    min-height: 520px;
+    background: Theme.bg-primary;
+    default-font-family: Theme.font;
+
+    // ---- Окно
+    property <string> header-tip;
+    property <length> header-tip-x;
+    property <length> header-tip-y;
+    changed width => { root.header-tip = ""; }
+    changed height => { root.header-tip = ""; }
+    in property <bool> win-maximized;
+    in property <bool> account-restricted;
+    in property <length> frame-inset;          // отступ содержимого развёрнутого окна
+    out property <length> topbar-height: topbar.height;
+    out property <length> caption-area-width: caption-area.width + 16px;
+    out property <length> account-x: account.absolute-position.x - root.absolute-position.x;
+    out property <length> account-bottom: account.absolute-position.y - root.absolute-position.y + account.height;
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    callback pointer-moved(length, length);
+
+    // ---- Фон: частицы (полное разрешение) и туманности (мелкий растр, растягивается)
+    in property <image> stars;
+    in property <image> nebula;
+
+    // ---- Шапка
+    in property <string> version;
+    in property <string> status-text: @tr("Ready");
+    in property <string> account-text: @tr("Sign in");
+    // Роль у кнопки аккаунта: подпись и вид знака (owner, beta, user, custom)
+    in property <string> account-role;
+    in property <string> account-role-kind;
+    in property <bool> signed-in;
+    callback account-clicked();
+    callback toggle-logs();
+    callback open-contact(string);
+    in-out property <bool> logs-open;
+    in property <[LogRow]> logs-rows;
+    in property <int> logs-revision;
+    in property <string> logs-status;
+    out property <float> logs-scroll-offset: console.scroll-offset;
+    in-out property <string> logs-query;
+    in-out property <bool> logs-info: true;
+    in-out property <bool> logs-warn: true;
+    in-out property <bool> logs-error: true;
+    in-out property <bool> logs-debug: true;
+    in-out property <bool> logs-follow: true;
+    callback logs-filter();
+    callback logs-action(string);
+
+    // ---- Навигация
+    in-out property <Page> page: Page.home;
+    in property <bool> admin-visible;
+    in property <int> page-serial;            // растёт при каждой смене страницы — для анимации входа
+    callback navigate(Page);
+
+    // ---- Главная
+    // Обновления установленного и последние действия (панели главной)
+    in property <[HomeItem]> home-updates;
+    in property <string> home-updates-note;
+    in property <[HomeItem]> home-activity;
+    callback open-home-update(string);
+    in property <int> home-scripts;
+    in property <int> home-plugins;
+    in property <int> home-programs;
+    in property <int> home-resources;
+    // Каталог на главной: 0 — загружается, 1 — готов, 2 — не загрузился (текст в home-error)
+    in property <int> home-state;
+    in property <string> home-error;
+    in property <[CardRow]> home-recent;
+    callback resume-last();
+
+    // ---- Каталог
+    in property <string> catalog-title;
+    in property <string> catalog-subtitle;
+    in property <bool> catalog-searchable;
+    in-out property <string> catalog-query;
+    in property <string> catalog-count;
+    in property <[Section]> catalog-sections;
+    in property <bool> catalog-loading;
+    in property <string> catalog-error-title;
+    in property <string> catalog-error-message;
+    in property <string> catalog-error-hint;
+    in property <string> catalog-empty-title;
+    in property <string> catalog-empty-message;
+    in property <string> catalog-empty-action;
+    in property <bool> catalog-appear: true;
+    callback search(string);
+    callback clear-search();
+    callback open-resource(string);
+    callback show-more(int);
+    callback retry-catalog();
+    callback empty-action();
+
+    // ---- Настройки
+    in property <SettingsData> settings;
+    in property <UpdateState> update;
+    callback set-language(string);
+    callback choose-folder();
+    callback clear-cache();
+    callback set-close-to-tray(bool);
+    callback set-auto-launch(bool);
+    callback check-updates();
+    callback install-update();
+    callback cancel-update();
+    callback open-url(string);
+    callback open-data-folder();
+    callback open-support();
+
+    // ---- Страница ресурса
+    in property <bool> detail-open;
+    in property <DetailData> detail;
+    callback detail-back();
+    callback detail-primary();
+    callback detail-secondary();
+    callback detail-cancel();
+    callback detail-favorite();
+    callback detail-version(string);
+    callback detail-delete-files();
+    callback detail-uninstall();
+    // Раздел «Установлено»
+    in property <[InstalledItem]> installed-items;
+    in-out property <string> installed-query;
+    in property <bool> installed-loading;
+    in property <string> installed-count;
+    in property <string> installed-empty-title;
+    in property <string> installed-empty-message;
+    callback installed-search(string);
+    // Быстрое действие карточки: id, install / reinstall / uninstall, точка для меню версий
+    callback card-quick(string, string, length, length);
+    callback installed-refresh();
+    callback installed-reinstall(string);
+    callback installed-uninstall(string);
+    callback detail-open-folder();
+    callback detail-copy(string);
+
+    // ---- Админка
+    in property <[AdminRow]> admin-rows;
+    in property <bool> admin-loading;
+    in property <string> admin-error;
+    in-out property <string> admin-query;
+    in property <[Choice]> admin-status-filters;
+    in property <[Choice]> admin-type-filters;
+    in-out property <string> admin-status-filter;
+    in-out property <string> admin-type-filter;
+    in property <int> admin-page-index;
+    in property <int> admin-page-count;
+    in property <string> admin-summary;
+    in-out property <bool> admin-import-open;
+    in-out property <string> admin-import-text;
+    in-out property <string> admin-import-type: "auto";
+    in property <[Choice]> admin-import-types;
+    in property <bool> admin-import-busy;
+    in property <string> admin-import-result;
+    in property <[AutoStat]> admin-auto-stats;
+    in property <[AutoItem]> admin-auto-items;
+    in property <string> admin-auto-summary;
+    in property <string> admin-auto-message;
+    in property <bool> admin-auto-busy;
+    in property <bool> admin-auto-visible;
+    in-out property <bool> admin-auto-open;
+    callback admin-auto-run();
+    callback admin-auto-action(string, string);
+    in property <bool> admin-user-visible;
+    in property <AdminUserCard> admin-user-card;
+    in property <string> admin-user-message;
+    in property <bool> admin-user-busy;
+    in-out property <string> admin-user-query;
+    callback admin-user-find();
+    callback admin-user-unbind();
+    callback admin-run-import();
+    callback admin-search(string);
+    callback admin-filter();
+    callback admin-reload();
+    callback admin-create();
+    callback admin-edit(string);
+    callback admin-action(string, string);
+    callback admin-page(int);
+    in property <bool> editor-open;
+    in-out property <EditorData> editor;
+    in-out property <[PackageForm]> editor-packages;
+    in property <[Choice]> editor-types;
+    in property <[Choice]> editor-apps;
+    in property <[Choice]> editor-install-types;
+    in property <[Choice]> editor-statuses;
+    in property <[Choice]> editor-modes;
+    in property <[Choice]> editor-build-kinds;
+    in property <[Choice]> editor-methods;
+    in property <[Choice]> editor-targets;
+    in property <[Choice]> editor-hosts;
+    in property <bool> editor-busy;
+    in property <CardData> editor-preview;
+    callback editor-save();
+    callback editor-cancel();
+    callback editor-add-package();
+    callback editor-remove-package(int);
+    callback editor-check-package(int);
+    callback editor-pick-file();
+    callback editor-pick-banner();
+    callback editor-generate-cover();
+
+    // ---- Вход
+    in property <bool> auth-open;
+    in property <AuthStage> auth-stage;
+    in property <string> auth-title;
+    in property <string> auth-hint;
+    in property <string> auth-button: @tr("Continue with Telegram");
+    in property <string> auth-number;
+    in property <bool> auth-can-cancel;
+    in property <bool> auth-completing;
+    callback auth-start();
+    callback auth-cancel();
+    callback auth-close();
+
+    // ---- Меню, уведомления, вопросы
+    in property <bool> menu-open;
+    in property <[MenuItem]> menu-items;
+    in property <string> menu-header;
+    in property <string> menu-subheader;
+    // Знак роли в подзаголовке меню аккаунта: "" — без знака
+    in property <string> menu-subheader-icon;
+    in property <string> menu-telegram-id;
+    callback menu-copy-telegram-id();
+    in property <length> menu-x;
+    in property <length> menu-y;
+    callback menu-chosen(string);
+    callback menu-dismiss();
+    in property <[Toast]> toasts;
+    callback dismiss-toast(int);
+    in property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-message;
+    in property <string> confirm-ok;
+    in property <string> confirm-cancel: @tr("Cancel");
+    in property <string> confirm-extra;
+    in property <string> confirm-icon;
+    in property <[ConfirmItem]> confirm-items;
+    callback confirm-answer(string);
+    callback confirm-item-toggled(int, bool);
+    in property <bool> update-dialog-open;
+    in property <string> update-dialog-current;
+    in property <string> update-dialog-next;
+    in property <string> update-dialog-notes;
+    in property <string> update-dialog-progress-text;
+    in property <float> update-dialog-progress;
+    in property <bool> update-dialog-busy;
+    in property <string> update-dialog-button: @tr("Update now");
+    callback update-dialog-go();
+    callback update-dialog-close();
+
+    // ---- Прокрутка
+    public function scroll-to-top() { scroller.to-top(); }
+
+    // Вступление: окно и панели проявляются
+    property <bool> intro: false;
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; root.intro = true; } }
+
+    root-area := Rectangle {
+        x: root.frame-inset;
+        y: root.frame-inset;
+        width: root.width - 2 * root.frame-inset;
+        height: root.height - 2 * root.frame-inset;
+        opacity: root.intro ? 1 : 0;
+        animate opacity { duration: Theme.motion ? 420ms : 0ms; easing: ease-out; }
+
+        // Параллакс: фон следует за курсором
+        TouchArea {
+            moved => { root.pointer-moved(self.mouse-x, self.mouse-y); }
+            pointer-event(e) => { root.pointer-moved(self.mouse-x, self.mouse-y); }
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.nebula;
+            image-fit: fill;
+            image-rendering: smooth;
+            accessible-role: none;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.stars;
+            image-fit: fill;
+            accessible-role: none;
+        }
+
+        // ================= Верхняя панель
+        topbar := Rectangle {
+            y: root.intro ? 0 : -10px;
+            animate y { duration: Theme.motion ? 420ms : 0ms; delay: Theme.motion ? 50ms : 0ms; easing: ease-out; }
+            width: parent.width;
+            height: 54px;
+            background: Theme.bg-secondary;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 0;
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+                        Rectangle {
+                            width: 54px;
+                            height: 54px;
+                            border-radius: 27px;
+                            background: @radial-gradient(circle, #FFFFFF40 0%, #FFFFFF00 50%);
+                            opacity: Theme.motion ? (root.intro ? 1 : 0) : 0.6;
+                            animate opacity { duration: Theme.motion ? 900ms : 0ms; delay: 250ms; easing: ease-out; }
+                        }
+                        Image { source: @image-url("img/avatar-sm.png"); width: 34px; height: 34px; accessible-role: none; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "EDITOR HELPER"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                        Text { text: "creative workspace"; font-size: 9.5px; color: Theme.text-muted; }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // Ширина по содержимому: по ней считается область перетаскивания окна
+                caption-area := HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 0;
+                    alignment: end;
+                    for contact in [
+                        { label: @tr("Logs"), action: "logs", icon: @image-url("img/icons/terminal.svg") },
+                        { label: @tr("Support"), action: "support", icon: @image-url("img/icons/support.svg") },
+                        { label: "Telegram", action: "telegram", icon: @image-url("img/icons/telegram.svg") },
+                    ]: HeaderActionButton {
+                        label: contact.label; icon: contact.icon; compact: root.width < 1280px;
+                        active: contact.action == "logs" && root.logs-open;
+                        clicked => { if (contact.action == "logs") { root.toggle-logs(); } else { root.open-contact(contact.action); } }
+                        tooltip(text, x, y) => { root.header-tip = text; root.header-tip-x = x; root.header-tip-y = y; }
+                    }
+                    Rectangle { width: 10px; }
+                    account := GlassButton {
+                        max-width: root.width < 1280px ? 160px : 240px;
+                        clip: true;
+                        height: 34px;
+                        small: true;
+                        text: root.account-text;
+                        icon: root.signed-in ? Icons.contact : "";
+                        badge: root.signed-in && root.width >= 1280px ? root.account-role : "";
+                        badge-icon: root.account-role-kind == "owner" ? @image-url("img/icons/role-owner.svg")
+                            : root.account-role-kind == "beta" ? @image-url("img/icons/role-beta.svg")
+                            : root.account-role-kind == "custom" ? @image-url("img/icons/role-custom.svg")
+                            : @image-url("img/icons/role-user.svg");
+                        clicked => { root.account-clicked(); }
+                    }
+                    Rectangle { width: 12px; }
+                    if root.width > 1440px: Text { text: root.status-text; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                    Rectangle { width: 16px; }
+                    Text { text: "v" + root.version; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; accessible-label: @tr("Installed version"); }
+                    Rectangle { width: 14px; }
+                    CaptionButton { icon: Icons.minimize; label: @tr("Minimize"); clicked => { root.minimize(); } }
+                    CaptionButton { icon: root.win-maximized ? Icons.restore : Icons.maximize; label: @tr("Maximize"); clicked => { root.toggle-maximize(); } }
+                    CaptionButton { icon: Icons.close; label: @tr("Close"); clicked => { root.close-window(); } }
+                }
+            }
+        }
+
+        // ================= Боковое меню
+        sidebar := Rectangle {
+            x: root.intro ? 0 : -12px;
+            animate x { duration: Theme.motion ? 420ms : 0ms; delay: Theme.motion ? 140ms : 0ms; easing: Motion.enter; }
+            y: topbar.height;
+            width: 240px;
+            height: parent.height - topbar.height;
+            background: Theme.bg-secondary;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.divider; }
+
+            // Подсветка выбранного раздела — одна на всё меню: при переходе она переезжает
+            // к новому пункту пружиной, а не гаснет и загорается на другом месте.
+            // Пока открыта страница программы, раздел не выбран: подсветка гаснет на месте.
+            property <length> sel-y: (
+                root.page == Page.home ? nb-home.absolute-position.y :
+                root.page == Page.all ? nb-all.absolute-position.y :
+                root.page == Page.scripts ? nb-scripts.absolute-position.y :
+                root.page == Page.plugins ? nb-plugins.absolute-position.y :
+                root.page == Page.programs ? nb-programs.absolute-position.y :
+                root.page == Page.library ? nb-library.absolute-position.y :
+                root.page == Page.downloads ? nb-downloads.absolute-position.y :
+                root.page == Page.installed ? nb-installed.absolute-position.y :
+                root.page == Page.admin ? nb-admin.absolute-position.y : nb-settings.absolute-position.y) - sidebar.absolute-position.y;
+            property <bool> sel-on: !root.detail-open && !root.editor-open;
+            sel := Rectangle {
+                x: 13px;
+                y: parent.sel-y + 2px;
+                animate y { duration: Theme.motion ? 420ms : 0ms; easing: Motion.soft-spring; }
+                width: parent.width - 23px;
+                height: 38px;
+                border-radius: 10px;
+                border-width: 1px;
+                // Спокойная подсветка: светлее фон и тонкая рамка, без яркого контура —
+                // выбранный пункт не выглядит кнопкой крупнее остальных
+                background: #FFFFFF14;
+                border-color: Theme.glass-border;
+                opacity: parent.sel-on ? 1 : 0;
+                animate opacity { duration: Motion.base; easing: Motion.standard; }
+            }
+            // Белая полоса у края: та же траектория, но чуть позже — подсветка «тянет» её за собой
+            Rectangle {
+                x: 10px;
+                y: parent.sel-y + 8px;
+                animate y { duration: Theme.motion ? 480ms : 0ms; delay: Theme.motion ? 20ms : 0ms; easing: Motion.soft-spring; }
+                width: 3px;
+                height: 26px;
+                border-top-right-radius: 3px;
+                border-bottom-right-radius: 3px;
+                background: Theme.accent-gradient;
+                opacity: parent.sel-on ? 1 : 0;
+                animate opacity { duration: Motion.base; easing: Motion.standard; }
+            }
+
+            nav-scroll := Scroller {
+              width: parent.width; height: parent.height - 44px;
+              content-height: nav.preferred-height;
+              nav := VerticalLayout {
+                width: parent.width;
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 0;
+                alignment: start;
+                nb-home := NavButton { icon: Icons.home; text: @tr("Home"); active: root.page == Page.home && sidebar.sel-on; clicked => { root.navigate(Page.home); } }
+                NavSeparator { }
+                NavHeader { text: @tr("LIBRARY"); }
+                nb-all := NavButton { icon: Icons.all; text: @tr("All"); active: root.page == Page.all && sidebar.sel-on; clicked => { root.navigate(Page.all); } }
+                nb-scripts := NavButton { icon: Icons.scripts; text: @tr("Scripts"); active: root.page == Page.scripts && sidebar.sel-on; clicked => { root.navigate(Page.scripts); } }
+                nb-plugins := NavButton { icon: Icons.plugins; text: @tr("Plugins"); active: root.page == Page.plugins && sidebar.sel-on; clicked => { root.navigate(Page.plugins); } }
+                nb-programs := NavButton { icon: Icons.programs; text: @tr("Programs"); active: root.page == Page.programs && sidebar.sel-on; clicked => { root.navigate(Page.programs); } }
+                NavSeparator { }
+                NavHeader { text: @tr("WORKSPACE"); }
+                nb-library := NavButton { icon: Icons.library; text: @tr("My Library"); active: root.page == Page.library && sidebar.sel-on; clicked => { root.navigate(Page.library); } }
+                nb-downloads := NavButton { icon: Icons.downloads; text: @tr("Downloads"); active: root.page == Page.downloads && sidebar.sel-on; clicked => { root.navigate(Page.downloads); } }
+                nb-installed := NavButton { icon: Icons.installed; text: @tr("Installed"); active: root.page == Page.installed && sidebar.sel-on; clicked => { root.navigate(Page.installed); } }
+                nb-admin := NavButton { shown: root.admin-visible; icon: Icons.admin; text: @tr("Admin Panel"); active: root.page == Page.admin && sidebar.sel-on; clicked => { root.navigate(Page.admin); } }
+                nb-settings := NavButton { icon: Icons.settings; text: @tr("Settings"); active: root.page == Page.settings && sidebar.sel-on; clicked => { root.navigate(Page.settings); } }
+              }
+            }
+            Rectangle {
+                x: 20px; y: parent.height - 34px; width: parent.width - 40px; height: 24px;
+                Text { text: "Made by dekixh"; font-size: 10px; color: credit-hover.has-hover ? Theme.text-secondary : Theme.text-muted; animate color { duration: Motion.base; } vertical-alignment: center; }
+                credit-hover := TouchArea { }
+            }
+        }
+
+        // ================= Содержимое
+        content-host := Rectangle {
+            x: sidebar.width;
+            y: topbar.height;
+            width: parent.width - sidebar.width;
+            height: parent.height - topbar.height;
+
+            // Каталог под открытой страницей программы гаснет, а при возврате проявляется
+            // раньше, чем страница программы исчезнет: обложка летит в уже видимую сетку
+            property <float> list-alpha: (root.detail-open && !root.detail-closing) || root.editor-open ? 0 : 1;
+            animate list-alpha { duration: root.detail-closing ? Motion.base : Motion.fast; delay: root.detail-closing && Theme.motion ? 70ms : 0ms; easing: Motion.standard; }
+            scroller := Scroller {
+                visible: content-host.list-alpha > 0.01 && !root.editor-open;
+                opacity: content-host.list-alpha;
+                content-height: pages.preferred-height + 72px;
+                pages := Rectangle {
+                    x: 40px;
+                    // Новая страница въезжает с той стороны, куда идёт переход по меню: раздел
+                    // ниже по списку — снизу, выше — сверху. Прозрачность догоняет быстрее
+                    // сдвига, поэтому страница проявляется сразу, а «доезжает» мягко.
+                    y: 32px + (root.page-shown ? 0 : root.page-dir * 18px);
+                    animate y { duration: root.page-shown ? Motion.page : 0ms; easing: Motion.enter; }
+                    opacity: root.page-shown ? 1 : 0;
+                    animate opacity { duration: root.page-shown ? Motion.base : 0ms; easing: Motion.standard; }
+                    width: parent.width - 80px;
+                    height: self.preferred-height;
+                    preferred-height: page-layout.preferred-height;
+                    page-layout := VerticalLayout {
+                        if root.page == Page.home: HomePage {
+                            updates: root.home-updates;
+                            updates-note: root.home-updates-note;
+                            activity: root.home-activity;
+                            open-update(id) => { root.open-home-update(id); }
+                            script-count: root.home-scripts;
+                            plugin-count: root.home-plugins;
+                            program-count: root.home-programs;
+                            resource-count: root.home-resources;
+                            state: root.home-state;
+                            error-text: root.home-error;
+                            recent: root.home-recent;
+                            flying-id: root.fly-id;
+                            navigate(p) => {
+                                if (p == "all") { root.navigate(Page.all); }
+                                if (p == "scripts") { root.navigate(Page.scripts); }
+                                if (p == "library") { root.navigate(Page.library); }
+                                if (p == "plugins") { root.navigate(Page.plugins); }
+                                if (p == "programs") { root.navigate(Page.programs); }
+                                // Повтор загрузки каталога: главная загружается заново
+                                if (p == "retry") { root.navigate(Page.home); }
+                            }
+                            quick(id, a, x, y) => { root.card-quick(id, a, x, y); }
+                            open(id) => { root.open-resource(id); }
+                            origin(id, x, y, w, h) => { root.arm-flight(id, x, y, w, h); }
+                        }
+                        if root.page == Page.all || root.page == Page.scripts || root.page == Page.plugins || root.page == Page.programs || root.page == Page.library || root.page == Page.downloads: CatalogPage {
+                            title: root.catalog-title;
+                            subtitle: root.catalog-subtitle;
+                            searchable: root.catalog-searchable;
+                            query <=> root.catalog-query;
+                            count-text: root.catalog-count;
+                            sections: root.catalog-sections;
+                            loading: root.catalog-loading;
+                            error-title: root.catalog-error-title;
+                            error-message: root.catalog-error-message;
+                            error-hint: root.catalog-error-hint;
+                            empty-title: root.catalog-empty-title;
+                            empty-message: root.catalog-empty-message;
+                            empty-action: root.catalog-empty-action;
+                            appear: root.catalog-appear;
+                            flying-id: root.fly-id;
+                            search(q) => { root.search(q); }
+                            clear-search => { root.clear-search(); }
+                            open(id) => { root.open-resource(id); }
+                            origin(id, x, y, w, h) => { root.arm-flight(id, x, y, w, h); }
+                            more(i) => { root.show-more(i); }
+                            retry => { root.retry-catalog(); }
+                            empty-activated => { root.empty-action(); }
+                            quick(id, a, x, y) => { root.card-quick(id, a, x, y); }
+                        }
+                        if root.page == Page.installed: InstalledPage {
+                            items: root.installed-items;
+                            query <=> root.installed-query;
+                            loading: root.installed-loading;
+                            count-text: root.installed-count;
+                            empty-title: root.installed-empty-title;
+                            empty-message: root.installed-empty-message;
+                            search(q) => { root.installed-search(q); }
+                            clear-search => { root.installed-query = ""; root.installed-search(""); }
+                            refresh => { root.installed-refresh(); }
+                            open(id) => { root.open-resource(id); }
+                            reinstall(id) => { root.installed-reinstall(id); }
+                            uninstall(id) => { root.installed-uninstall(id); }
+                        }
+                        if root.page == Page.admin: AdminPage {
+                            rows: root.admin-rows;
+                            loading: root.admin-loading;
+                            error: root.admin-error;
+                            query <=> root.admin-query;
+                            status-filters: root.admin-status-filters;
+                            type-filters: root.admin-type-filters;
+                            status-filter <=> root.admin-status-filter;
+                            type-filter <=> root.admin-type-filter;
+                            page-index: root.admin-page-index;
+                            page-count: root.admin-page-count;
+                            summary: root.admin-summary;
+                            import-open <=> root.admin-import-open;
+                            import-text <=> root.admin-import-text;
+                            import-type <=> root.admin-import-type;
+                            import-types: root.admin-import-types;
+                            import-busy: root.admin-import-busy;
+                            import-result: root.admin-import-result;
+                            auto-stats: root.admin-auto-stats;
+                            auto-items: root.admin-auto-items;
+                            auto-summary: root.admin-auto-summary;
+                            auto-message: root.admin-auto-message;
+                            auto-busy: root.admin-auto-busy;
+                            auto-visible: root.admin-auto-visible;
+                            auto-open <=> root.admin-auto-open;
+                            auto-run => { root.admin-auto-run(); }
+                            auto-action(k, a) => { root.admin-auto-action(k, a); }
+                            user-visible: root.admin-user-visible;
+                            user-card: root.admin-user-card;
+                            user-message: root.admin-user-message;
+                            user-busy: root.admin-user-busy;
+                            user-query <=> root.admin-user-query;
+                            user-find => { root.admin-user-find(); }
+                            user-unbind => { root.admin-user-unbind(); }
+                            run-import => { root.admin-run-import(); }
+                            search(q) => { root.admin-search(q); }
+                            filter => { root.admin-filter(); }
+                            reload => { root.admin-reload(); }
+                            create => { root.admin-create(); }
+                            edit(id) => { root.admin-edit(id); }
+                            action(id, a) => { root.admin-action(id, a); }
+                            go-page(p) => { root.admin-page(p); }
+                        }
+                        if root.page == Page.settings: SettingsPage {
+                            data: root.settings;
+                            update: root.update;
+                            version: root.version;
+                            language(l) => { root.set-language(l); }
+                            choose-folder => { root.choose-folder(); }
+                            clear-cache => { root.clear-cache(); }
+                            close-to-tray(v) => { root.set-close-to-tray(v); }
+                            auto-launch(v) => { root.set-auto-launch(v); }
+                            check-updates => { root.check-updates(); }
+                            install-update => { root.install-update(); }
+                            cancel-update => { root.cancel-update(); }
+                            open-release(u) => { root.open-url(u); }
+                            open-data-folder => { root.open-data-folder(); }
+                            open-support => { root.open-support(); }
+                        }
+                    }
+                }
+            }
+
+            if root.detail-open: DetailPage {
+                x: 40px;
+                y: 24px;
+                width: parent.width - 80px;
+                height: parent.height - 24px;
+                data: root.detail;
+                // Обложка в шапке скрыта, пока к ней летит обложка из карточки
+                cover-hidden: root.fly-active || root.fly-armed;
+                leaving: root.detail-closing;
+                back => { root.close-detail(); }
+                primary => { root.detail-primary(); }
+                secondary => { root.detail-secondary(); }
+                cancel => { root.detail-cancel(); }
+                favorite => { root.detail-favorite(); }
+                version(id) => { root.detail-version(id); }
+                delete-files => { root.detail-delete-files(); }
+                uninstall => { root.detail-uninstall(); }
+                open-folder => { root.detail-open-folder(); }
+                copy(t) => { root.detail-copy(t); }
+                open-url(u) => { root.open-url(u); }
+                cover-rect(x, y, w, h) => { root.start-flight(x, y, w, h); }
+            }
+
+            if root.editor-open: AdminEditor {
+                x: 40px;
+                y: 24px;
+                width: parent.width - 80px;
+                height: parent.height - 24px;
+                data <=> root.editor;
+                packages <=> root.editor-packages;
+                types: root.editor-types;
+                apps: root.editor-apps;
+                install-types: root.editor-install-types;
+                statuses: root.editor-statuses;
+                modes: root.editor-modes;
+                build-kinds: root.editor-build-kinds;
+                methods: root.editor-methods;
+                targets: root.editor-targets;
+                hosts: root.editor-hosts;
+                busy: root.editor-busy;
+                preview: root.editor-preview;
+                save => { root.editor-save(); }
+                cancel => { root.editor-cancel(); }
+                add-package => { root.editor-add-package(); }
+                remove-package(i) => { root.editor-remove-package(i); }
+                check-package(i) => { root.editor-check-package(i); }
+                pick-file => { root.editor-pick-file(); }
+                pick-banner => { root.editor-pick-banner(); }
+                generate-cover => { root.editor-generate-cover(); }
+            }
+        }
+
+        // ================= Перелёт обложки: карточка каталога ⇄ шапка страницы программы
+        // Общий элемент перехода: обложка не исчезает и не появляется заново, а переезжает
+        // из сетки в шапку (и обратно при возврате), меняя размер и скругление.
+        if root.fly-active: Rectangle {
+            property <float> t: root.fly-t;
+            x: root.fly-x0 + (root.fly-x1 - root.fly-x0) * self.t;
+            y: root.fly-y0 + (root.fly-y1 - root.fly-y0) * self.t;
+            width: root.fly-w0 + (root.fly-w1 - root.fly-w0) * self.t;
+            height: root.fly-h0 + (root.fly-h1 - root.fly-h0) * self.t;
+            border-radius: 14px - 2px * self.t;
+            border-width: 1px;
+            border-color: Theme.glass-border-bright;
+            clip: true;
+            background: Theme.cover-placeholder;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.detail.cover;
+                image-fit: cover;
+            }
+        }
+
+        // Консоль выше страниц, но ниже авторизации и обязательных диалогов.
+        if root.account-restricted: Rectangle {
+            y: topbar.height; width: parent.width; height: parent.height - self.y;
+            background: Theme.bg-primary;
+            TouchArea { }
+            Rectangle {
+                width: min(460px, parent.width - 64px); height: restricted-layout.preferred-height;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                background: Theme.bg-secondary; border-radius: 14px;
+                border-width: 1px; border-color: Theme.glass-border-bright;
+                restricted-layout := VerticalLayout {
+                    padding: 28px; spacing: 18px;
+                    Text { text: @tr("Access restricted"); font-size: 20px; font-weight: 600; color: Theme.text-primary; }
+                    Text { text: @tr("Your access to Editor Helper is restricted. Contact support for details."); font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+                    GlassButton { text: @tr("Support"); clicked => { root.open-contact("support"); } }
+                }
+            }
+        }
+        Rectangle {
+            x: 12px; y: parent.height - self.height;
+            width: parent.width - 24px; height: min(460px, parent.height - 72px);
+            console := LogConsole {
+                width: parent.width; height: parent.height;
+                opened: root.logs-open; rows: root.logs-rows; revision: root.logs-revision; status: root.logs-status;
+                query <=> root.logs-query; info <=> root.logs-info; warn <=> root.logs-warn;
+                error <=> root.logs-error; debug <=> root.logs-debug; follow <=> root.logs-follow;
+                close => { root.logs-open = false; }
+                filter => { root.logs-filter(); }
+                action(a) => { root.logs-action(a); }
+            }
+        }
+        // ================= Поверх всего
+        if root.menu-open: TouchArea {
+            clicked => { root.menu-dismiss(); }
+        }
+        if root.menu-open || root.menu-p > 0.01: PopupMenu {
+            x: min(root.menu-subheader-icon != "" ? root.account-x : root.menu-x, parent.width - self.width - 12px);
+            y: root.menu-subheader-icon != "" ? root.account-bottom + 6px : root.menu-y;
+            presence: root.menu-p;
+            interactive: root.menu-open;
+            items: root.menu-items;
+            header: root.menu-header;
+            subheader: root.menu-subheader;
+            subheader-has-icon: root.menu-subheader-icon != "";
+            telegram-id: root.menu-telegram-id;
+            copy-telegram-id => { root.menu-copy-telegram-id(); }
+            subheader-icon: root.menu-subheader-icon == "owner" ? @image-url("img/icons/role-owner.svg")
+                : root.menu-subheader-icon == "beta" ? @image-url("img/icons/role-beta.svg")
+                : root.menu-subheader-icon == "custom" ? @image-url("img/icons/role-custom.svg")
+                : @image-url("img/icons/role-user.svg");
+            chosen(id) => { root.menu-chosen(id); }
+        }
+
+        if root.auth-open || root.auth-p > 0.01: AuthOverlay {
+            presence: root.auth-p;
+            interactive: root.auth-open;
+            stage: root.auth-stage;
+            status-title: root.auth-title;
+            status-hint: root.auth-hint;
+            button-text: root.auth-button;
+            confirm-number: root.auth-number;
+            can-cancel: root.auth-can-cancel;
+            completing: root.auth-completing;
+            start => { root.auth-start(); }
+            cancel => { root.auth-cancel(); }
+            close => { root.auth-close(); }
+        }
+
+        if root.confirm-open || root.confirm-p > 0.01: ConfirmDialog {
+            presence: root.confirm-p;
+            interactive: root.confirm-open;
+            title: root.confirm-title;
+            message: root.confirm-message;
+            ok-text: root.confirm-ok;
+            cancel-text: root.confirm-cancel;
+            extra-text: root.confirm-extra;
+            icon: root.confirm-icon;
+            items: root.confirm-items;
+            answer(a) => { root.confirm-answer(a); }
+            item-toggled(i, v) => { root.confirm-item-toggled(i, v); }
+        }
+
+        if root.update-dialog-open || root.update-p > 0.01: UpdateDialogView {
+            opacity: root.update-p;
+            current: root.update-dialog-current;
+            next: root.update-dialog-next;
+            notes: root.update-dialog-notes;
+            progress-text: root.update-dialog-progress-text;
+            progress: root.update-dialog-progress;
+            busy: root.update-dialog-busy;
+            button: root.update-dialog-button;
+            go => { root.update-dialog-go(); }
+            close => { root.update-dialog-close(); }
+        }
+
+        // Над нижней панелью действий страницы ресурса и редактора: иначе тост закрывает
+        // «Установить»/«Сохранить», и клик по кнопке лишь убирает уведомление
+        toast-stack := VerticalLayout {
+            x: parent.width - self.width - 24px;
+            y: parent.height - self.height - 24px - (root.detail-open || root.editor-open ? 72px : 0);
+            animate y { duration: Motion.emphasized; easing: Motion.standard; }
+            width: 380px;
+            height: self.preferred-height;
+            spacing: 0;
+            alignment: end;
+            for t in root.toasts: HorizontalLayout {
+                alignment: end;
+                ToastView { toast: t; dismiss(id) => { root.dismiss-toast(id); } }
+            }
+        }
+    }
+
+    // ---- Присутствие оверлеев: появление по кривой enter, уход короче и по exit.
+    // Элемент живёт, пока присутствие не дошло до нуля: уход успевает проиграться.
+    property <float> menu-p: root.menu-open ? 1 : 0;
+    animate menu-p { duration: root.menu-open ? Motion.base : Motion.fast; easing: root.menu-open ? Motion.enter : Motion.exit; }
+    property <float> confirm-p: root.confirm-open ? 1 : 0;
+    animate confirm-p { duration: root.confirm-open ? Motion.emphasized : Motion.fast; easing: root.confirm-open ? Motion.enter : Motion.exit; }
+    property <float> auth-p: root.auth-open ? 1 : 0;
+    animate auth-p { duration: root.auth-open ? Motion.emphasized : Motion.base; easing: root.auth-open ? Motion.enter : Motion.exit; }
+    property <float> update-p: root.update-dialog-open ? 1 : 0;
+    animate update-p { duration: root.update-dialog-open ? Motion.emphasized : Motion.fast; easing: root.update-dialog-open ? Motion.enter : Motion.exit; }
+
+    // ---- Смена страницы: page-serial меняется → page-shown сбрасывается и снова включается.
+    // Направление — по порядку разделов в меню.
+    property <int> shown-serial: -1;
+    property <bool> page-shown: root.shown-serial == root.page-serial;
+    property <int> page-index: root.page == Page.home ? 0 : root.page == Page.all ? 1 : root.page == Page.scripts ? 2 : root.page == Page.plugins ? 3 : root.page == Page.programs ? 4 : root.page == Page.library ? 5 : root.page == Page.downloads ? 6 : root.page == Page.installed ? 7 : root.page == Page.admin ? 8 : 9;
+    property <int> last-index: 0;
+    property <float> page-dir: 1;
+    changed page-serial => {
+        // Возврат на тот же раздел (со страницы программы) — мягко снизу
+        root.page-dir = root.page-index < root.last-index ? -1 : 1;
+        root.last-index = root.page-index;
+        appear-timer.running = true;
+    }
+    appear-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.shown-serial = root.page-serial;
+        }
+    }
+
+    // ---- Переход «карточка ⇄ страница программы»
+    // arm-flight: карточка сообщила, откуда летит обложка (до открытия страницы).
+    // start-flight: страница разложилась и сообщила, куда лететь, — перелёт начинается.
+    // close-detail: возврат — обложка летит обратно в карточку, каталог проявляется,
+    // страница гаснет; приложению сообщается о закрытии, когда обложка долетела.
+    in-out property <string> fly-id;
+    property <bool> fly-armed;
+    property <bool> fly-active;
+    property <bool> fly-anim;
+    property <float> fly-t: 0;
+    animate fly-t { duration: !root.fly-anim ? 0ms : root.detail-closing ? Motion.emphasized : Motion.hero; easing: root.detail-closing ? Motion.glide : Motion.enter; }
+    property <length> fly-x0; property <length> fly-y0; property <length> fly-w0; property <length> fly-h0;
+    property <length> fly-x1; property <length> fly-y1; property <length> fly-w1; property <length> fly-h1;
+    property <bool> detail-closing;
+
+    function arm-flight(id: string, x: length, y: length, w: length, h: length) {
+        // Новая карточка, пока прежняя страница ещё улетает: возврат завершается сразу,
+        // иначе запоздавшее закрытие закрыло бы уже новую страницу
+        if (root.detail-closing) {
+            fly-back.running = false;
+            fly-home.running = false;
+            root.detail-back();
+            root.detail-closing = false;
+            root.fly-active = false;
+            root.fly-anim = false;
+            root.fly-id = "";
+        }
+        root.fly-armed = Theme.motion;
+        root.fly-id = "";
+        root.fly-x0 = x - root-area.absolute-position.x;
+        root.fly-y0 = y - root-area.absolute-position.y;
+        root.fly-w0 = w;
+        root.fly-h0 = h;
+        root.pending-fly-id = id;
+    }
+    property <string> pending-fly-id;
+    function start-flight(x: length, y: length, w: length, h: length) {
+        root.fly-x1 = x - root-area.absolute-position.x;
+        root.fly-y1 = y - root-area.absolute-position.y;
+        root.fly-w1 = w;
+        root.fly-h1 = h;
+        if (!root.fly-armed || !root.detail.has-cover) {
+            root.fly-armed = false;
+            return;
+        }
+        root.fly-armed = false;
+        root.fly-id = root.pending-fly-id;
+        root.fly-anim = false;
+        root.fly-t = 0;
+        root.fly-active = true;
+        fly-go.running = true;
+    }
+    fly-go := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.fly-anim = true;
+            root.fly-t = 1;
+            fly-land.running = true;
+        }
+    }
+    fly-land := Timer {
+        interval: Motion.hero + 40ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.fly-active = false;
+            root.fly-anim = false;
+            // Карточка в сетке снова показывает свою обложку только после возврата
+        }
+    }
+    function close-detail() {
+        if (root.detail-closing) { return; }
+        if (!Theme.motion || root.fly-id == "" || !root.detail.has-cover) {
+            root.fly-id = "";
+            root.detail-back();
+            return;
+        }
+        root.detail-closing = true;
+        fly-go.running = false;
+        fly-land.running = false;
+        root.fly-anim = false;
+        root.fly-t = 1;
+        root.fly-active = true;
+        fly-back.running = true;
+    }
+    fly-back := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.fly-anim = true;
+            root.fly-t = 0;
+            fly-home.running = true;
+        }
+    }
+    fly-home := Timer {
+        interval: Motion.emphasized + 30ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.detail-back();
+            root.fly-active = false;
+            root.fly-anim = false;
+            root.fly-id = "";
+            root.detail-closing = false;
+        }
+    }
+    // Страницу закрыли не кнопкой «Назад» (переход по меню, удаление карточки) — перелёт
+    // отменяется, обложка в сетке снова видна
+    changed detail-open => {
+        if (!root.detail-open) {
+            root.fly-active = false;
+            root.fly-armed = false;
+            root.detail-closing = false;
+            root.fly-id = "";
+        }
+    }
+    // Shared tooltip layer outside page layouts.
+    Rectangle {
+        visible: root.header-tip != "";
+        x: min(root.width - self.width - 12px, max(12px, root.header-tip-x - self.width / 2));
+        y: root.header-tip-y + 6px;
+        width: tip-text.preferred-width + 24px; height: 30px;
+        background: Theme.bg-tertiary; border-radius: 7px;
+        border-width: 1px; border-color: Theme.glass-border-bright;
+        tip-text := Text { text: root.header-tip; color: Theme.text-primary; font-size: 11px;
+            horizontal-alignment: center; vertical-alignment: center; }
+    }
+}

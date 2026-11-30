@@ -1,0 +1,150 @@
+// Палитра Premium Cosmic: тот же набор цветов, что в Resources/Styles.xaml и Ui/Palette.cs.
+// В WPF прозрачность пишется первой (#AARRGGBB), в Slint — последней (#RRGGBBAA).
+
+export global Theme {
+    // Поверхности
+    out property <color> bg-primary: #000000;
+    out property <color> bg-secondary: #060606;
+    out property <color> bg-tertiary: #0B0B0B;
+    out property <color> bg-elevated: #121212;
+    out property <color> bg-panel: #181818;
+
+    // Акцент
+    out property <color> accent: #FFFFFF;
+    out property <color> accent-hover: #D6D6D6;
+    out property <color> secondary: #C8C8C8;
+    out property <color> success: #E6E6E6;
+    out property <color> on-accent: #05070E;
+
+    // Текст
+    out property <color> text-primary: #F2F2F2;
+    out property <color> text-secondary: #A6A6A6;
+    out property <color> text-muted: #666666;
+
+    // Стекло и границы
+    out property <color> glass: #FFFFFF0A;
+    out property <color> glass-hover: #FFFFFF26;
+    out property <color> glass-pressed: #FFFFFF3A;
+    out property <color> glass-border: #FFFFFF1A;
+    out property <color> glass-border-bright: #FFFFFF3A;
+    out property <color> divider: #FFFFFF12;
+    out property <color> card-surface: #0C0C0CC4;
+    out property <color> card-surface-hover: #141414D8;
+    out property <color> card-border-rest: #FFFFFF3D;
+    out property <color> card-border-hover: #FFFFFF99;
+    out property <color> cover-placeholder: #101010;
+    out property <color> nav-hover: #FFFFFF26;
+    out property <color> nav-hover-border: #FFFFFF66;
+    out property <color> caption-hover: #FFFFFF2E;
+    out property <color> caption-active: #FFFFFF42;
+    out property <color> primary-border: #FFFFFF8C;
+    out property <color> primary-hover: #FFFFFF26;
+    out property <color> primary-hover-border: #FFFFFFE6;
+    out property <color> selection: #FFFFFF40;
+    out property <color> input-border: #FFFFFF22;
+    out property <color> check-border: #FFFFFF59;
+    out property <color> scroll-thumb: #FFFFFF28;
+    out property <color> scroll-thumb-hover: #FFFFFF3A;
+
+    out property <brush> accent-gradient: @linear-gradient(135deg, #FFFFFF 0%, #CFCFCF 100%);
+    out property <brush> accent-gradient-hover: @linear-gradient(135deg, #D6D6D6 0%, #B0B0B0 100%);
+
+    // Скругления
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 14px;
+    out property <length> radius-xl: 18px;
+
+    out property <string> font: "Segoe UI";
+    out property <string> icons: "Segoe MDL2 Assets";
+
+    // Анимации: false — эффекты выключены в настройках или в системе
+    in-out property <bool> motion: true;
+    // Облегчённый режим (слабый ПК, программный рендерер): основные переходы остаются,
+    // второстепенные эффекты — частицы и блик обложек, ореол и свет карточек — выключены
+    in-out property <bool> lite: false;
+    // Часы непрерывных анимаций (кольца на главной). Их двигает регулятор частоты фона:
+    // частота монитора, пока окно видно (с фокусом или без), стоп у свёрнутого и в трее.
+    // animation-tick() здесь не годится: он перерисовывает окно без ограничения частоты
+    // и занимал целое ядро процессора даже у неактивного окна.
+    in-out property <duration> clock: 0ms;
+    // Часы живых обложек: ~60 кадров/с от фонового таймера (не частота монитора)
+    in-out property <duration> cover-clock: 0ms;
+    // Часы спокойной жизни обложки на странице программы: 20 кадров/с —
+    // медленным движениям этого хватает, а процессор занят втрое меньше, чем при наведении
+    in-out property <duration> ambient-clock: 0ms;
+}
+
+// Система движения Editor Helper. Все анимации берут длительности и кривые отсюда, поэтому
+// интерфейс движется в одном ритме. Правила:
+//  • появление — кривая enter: быстро стартует и долго затухает, элемент «приезжает»;
+//  • уход — exit и короче появления: исчезающее не должно задерживать взгляд;
+//  • смена состояния на месте (цвет, рамка, прозрачность) — standard;
+//  • перемещение и выбор (индикатор раздела, тумблер, отпускание кнопки) — пружины:
+//    небольшой перелёт и возврат, без колебаний;
+//  • прерванная анимация продолжается от текущего значения к новой цели (так работает
+//    animate в Slint), поэтому быстрые повторные действия не копятся и не дёргаются.
+// Анимации выключены (настройка или системное «уменьшение движения») — длительности
+// нулевые, состояния меняются сразу.
+export global Motion {
+    out property <duration> micro: Theme.motion ? 90ms : 0ms;
+    out property <duration> fast: Theme.motion ? 150ms : 0ms;
+    out property <duration> base: Theme.motion ? 220ms : 0ms;
+    out property <duration> emphasized: Theme.motion ? 320ms : 0ms;
+    out property <duration> page: Theme.motion ? 380ms : 0ms;
+    out property <duration> hero: Theme.motion ? 460ms : 0ms;
+    // Шаг каскада: соседние элементы появляются с этим сдвигом
+    out property <duration> stagger: Theme.motion ? 30ms : 0ms;
+
+    out property <easing> standard: cubic-bezier(0.2, 0, 0, 1);
+    out property <easing> enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+    out property <easing> exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+    out property <easing> spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+    out property <easing> soft-spring: cubic-bezier(0.3, 1.18, 0.55, 1);
+    out property <easing> glide: cubic-bezier(0.45, 0, 0.2, 1);
+}
+// Значки Segoe MDL2 Assets, которыми пользуется приложение
+export global Icons {
+    out property <string> home: "\u{E80F}";
+    out property <string> all: "\u{E80A}";
+    out property <string> scripts: "\u{E943}";
+    out property <string> plugins: "\u{E7B8}";
+    out property <string> programs: "\u{E71D}";
+    out property <string> library: "\u{E8F1}";
+    out property <string> downloads: "\u{E896}";
+    out property <string> installed: "\u{E73A}";
+    out property <string> admin: "\u{E912}";
+    out property <string> settings: "\u{E713}";
+    out property <string> minimize: "\u{E921}";
+    out property <string> maximize: "\u{E922}";
+    out property <string> restore: "\u{E923}";
+    out property <string> close: "\u{E8BB}";
+    out property <string> search: "\u{E721}";
+    out property <string> heart: "\u{EB51}";
+    out property <string> heart-filled: "\u{EB52}";
+    out property <string> check: "\u{E73E}";
+    out property <string> back: "\u{E72B}";
+    out property <string> folder: "\u{E8B7}";
+    out property <string> lock: "\u{E72E}";
+    out property <string> contact: "\u{E77B}";
+    out property <string> warning: "\u{E7BA}";
+    out property <string> info: "\u{E946}";
+    out property <string> refresh: "\u{E72C}";
+    out property <string> delete: "\u{E74D}";
+    out property <string> edit: "\u{E70F}";
+    out property <string> add: "\u{E710}";
+    out property <string> more: "\u{E712}";
+    out property <string> link: "\u{E71B}";
+    out property <string> copy: "\u{E8C8}";
+    out property <string> sparkle: "\u{E734}";
+    out property <string> signout: "\u{F3B1}";
+    out property <string> people: "\u{E716}";
+    out property <string> chevron-down: "\u{E70D}";
+    out property <string> chevron-left: "\u{E76B}";
+    out property <string> chevron-right: "\u{E76C}";
+    out property <string> film: "\u{E8B2}";
+    out property <string> upload: "\u{E898}";
+    out property <string> send: "\u{E724}";
+    out property <string> hide: "\u{ED1A}";
+    out property <string> clock: "\u{E823}";
+}

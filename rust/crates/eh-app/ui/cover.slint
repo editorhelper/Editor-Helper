@@ -1,0 +1,466 @@
+// Живая обложка программы — маленькая многослойная сцена. Одна реализация для каталога
+// и страницы программы.
+//
+// Обложка собрана из независимых слоёв (их рисует eh-cover): свет фона, дальние линии,
+// три световые ленты, звёзды, искры, задняя стеклянная пластина, передняя плитка с ореолом
+// и кромкой, оригинальная иконка, разделитель, марка и строки названия. Каждый слой
+// движется сам: своя глубина параллакса, своя скорость, своя роль в хореографии.
+//
+//  • Каталог: в покое — одна статичная картинка (те же слои, сложенные заранее), никакой
+//    перерисовки. Наведение: слои расходятся по глубине за курсором (иконка — сильнее
+//    всех и с наклоном, текст — своим ходом и с запаздыванием, фон — едва), ленты дрейфуют,
+//    искры мерцают, ореол плитки дышит, по сцене проходит мягкий свет. Курсор ушёл — всё
+//    плавно возвращается на места.
+//  • Страница программы: вступление по единой временной шкале — свет фона, ленты, плитка с
+//    иконкой, марка, строки названия, искры, световой проход. Если обложка прилетела из
+//    карточки, она уже видна — тогда сцена не собирается заново, а «оживает»: иконка
+//    приподнимается, текст делает лёгкий шаг, вспыхивает ореол. Потом — спокойная жизнь
+//    (медленные ленты, свечение, частицы) на сниженной частоте кадров.
+//  • Без анимаций (настройка, системное уменьшение движения) и в облегчённом режиме —
+//    только статичная картинка.
+//
+// Все движения — transform и opacity готовых картинок: размытия и свечения нарисованы
+// заранее и каждый кадр не пересчитываются.
+
+import { Theme } from "theme.slint";
+
+export global CoverRequests { callback request(string); }
+import { CoverArt, CoverLayer } from "types.slint";
+
+// Слой композиции на своём месте кадра. Сдвиги — в долях ширины кадра, ось масштаба и
+// поворота — в координатах кадра (по умолчанию центр слоя).
+//
+// Плавность сдвигов: картинку, у которой преобразование — чистый сдвиг, рендерер (femtovg,
+// pixel_align_origin) ставит на целый пиксель. Слои иконки всегда с масштабом или поворотом
+// и ехали плавно, а строки названия двигались только сдвигом на 2–4 px и шагали рывками по
+// пикселю (при масштабе 100%; при 125–150% выравнивания нет и так). Поворот на 0.002° —
+// смещение меньше 0.01 px на краю слоя — снимает выравнивание: слой едет по дробным
+// пикселям, как иконка.
+component Layer inherits Image {
+    in property <CoverLayer> l;
+    in property <length> fw;
+    in property <length> fh;
+    in property <float> dx;
+    in property <float> dy;
+    in property <float> zoom: 1;
+    in property <angle> turn: 0deg;
+    in property <length> pivot-x: -1px;
+    in property <length> pivot-y: -1px;
+    source: root.l.img;
+    image-fit: fill;
+    visible: root.l.on && self.opacity > 0.003;
+    x: root.l.x * root.fw + root.dx * root.fw;
+    y: root.l.y * root.fh + root.dy * root.fw;
+    width: root.l.w * root.fw;
+    height: root.l.h * root.fh;
+    transform-scale: root.zoom;
+    transform-rotation: root.turn + 0.002deg;
+    transform-origin: {
+        x: root.pivot-x < 0 ? self.width / 2 : root.pivot-x - self.x,
+        y: root.pivot-y < 0 ? self.height / 2 : root.pivot-y - self.y,
+    };
+}
+
+export component AnimatedCover inherits Rectangle {
+    // Готовая картинка (обложка, загруженная владельцем) — если слоёв нет
+    in property <image> source;
+    in property <bool> has-cover;
+    // Слои сцены (обложки в едином стиле)
+    in property <CoverArt> art;
+    // Курсор над обложкой (в карточке — над всей карточкой) и его положение
+    in property <bool> active;
+    in property <length> pointer-x;
+    in property <length> pointer-y;
+    // Подпись заглушки, если обложки нет
+    in property <string> placeholder;
+    // Вступление: 0 — нет, 1 — сборка сцены с нуля, 2 — оживление (обложка прилетела)
+    in property <int> entrance: 0;
+    // Вступление можно начинать (обложка уже видна на своём месте)
+    in property <bool> play: true;
+    // Спокойная жизнь в покое (страница программы)
+    in property <bool> ambient;
+
+    clip: true;
+    background: root.art.ready ? #030303 : Theme.cover-placeholder;
+
+    // Сцена живёт: есть слои и анимации разрешены
+    property <bool> live: root.art.ready && Theme.motion && !Theme.lite;
+
+    // ---------- время вступления: одна шкала на все слои (мс)
+    property <bool> go: false;
+    property <float> p: root.go || root.entrance == 0 || !root.live ? 1 : 0;
+    animate p { duration: root.go && root.live ? 1150ms : 0ms; easing: linear; }
+    Timer {
+        interval: 30ms;
+        running: root.play && root.entrance != 0 && !root.go;
+        triggered => { root.go = true; }
+    }
+    property <float> ms: root.p * 1150;
+    property <bool> full: root.entrance == 1 && root.live;
+    property <bool> settle: root.entrance == 2 && root.live;
+    property <bool> intro-running: (root.full || root.settle) && root.p < 1;
+
+    // ---------- наведение и спокойная жизнь
+    // 0 — покой, 1 — курсор над обложкой; плавно в обе стороны
+    property <float> level: root.active && root.live ? 1 : 0;
+    animate level { duration: 520ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> calm: root.ambient && root.live && root.p >= 1 ? 1 : 0;
+    animate calm { duration: 1400ms; easing: ease-in-out; }
+    property <float> amb: max(root.level, root.calm);
+    // Часы: 60 кадров/с при наведении, 30 — для спокойной жизни, ноль — в покое
+    property <duration> t: root.level > 0.002 ? Theme.cover-clock : root.calm > 0.002 ? Theme.ambient-clock : 0ms;
+
+    // Курсор: −0.5..0.5 от центра. Каждый план догоняет его со своей скоростью —
+    // иконка быстро, текст с запаздыванием, фон медленнее всех: слои не едут как одно целое
+    property <float> nx: root.level > 0.002 ? max(-0.5, min(0.5, root.pointer-x / max(1px, root.width) - 0.5)) : 0;
+    property <float> ny: root.level > 0.002 ? max(-0.5, min(0.5, root.pointer-y / max(1px, root.height) - 0.5)) : 0;
+    property <float> ix: root.nx;
+    property <float> iy: root.ny;
+    animate ix, iy { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> tx: root.nx;
+    property <float> ty: root.ny;
+    animate tx, ty { duration: 640ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> bx: root.nx;
+    property <float> by: root.ny;
+    animate bx, by { duration: 1000ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    // Слои сцены показываются только пока она движется; в покое — одна сложенная картинка
+    property <bool> layered: root.live && (root.level > 0.002 || root.calm > 0.002 || root.intro-running || (root.entrance != 0 && !root.go));
+
+    property <length> fw: root.width;
+    property <length> fh: root.height;
+
+    // ---------- кривые
+    // Доля пути участка шкалы [a, b] мс
+    pure function seg(a: float, b: float) -> float {
+        return max(0, min(1, (root.ms - a) / (b - a)));
+    }
+    pure function out3(x: float) -> float {
+        return 1 - (1 - x) * (1 - x) * (1 - x);
+    }
+    pure function out5(x: float) -> float {
+        return 1 - pow(1 - x, 5);
+    }
+    // Мягкий перелёт за цель и возврат (пружина без колебаний)
+    pure function back(x: float) -> float {
+        return 1 + 2.2 * pow(x - 1, 3) + 1.2 * pow(x - 1, 2);
+    }
+    // 0 → 1 → 0
+    pure function bump(x: float) -> float {
+        return sin(x * 180deg);
+    }
+    pure function wave(period: duration, phase: float) -> float {
+        return sin((root.t / period + phase) * 360deg);
+    }
+
+    // ---------- вступление: значения по слоям
+    // Фон
+    property <float> glow-in: root.full ? root.out3(root.seg(0, 320)) : 1;
+    property <float> glow-zoom: root.full ? 1 + 0.08 * (1 - root.out3(root.seg(0, 1000))) : root.settle ? 1 + 0.025 * root.bump(root.seg(0, 900)) : 1;
+    property <float> far-in: root.full ? root.out3(root.seg(60, 560)) : 1;
+    property <float> far-dx: root.full ? 0.025 * (1 - root.out5(root.seg(60, 760))) : 0;
+    property <float> stars-in: root.full ? root.out3(root.seg(80, 640)) : 1;
+    // Ленты: каждая приходит со своей стороны, с шагом 70 мс
+    property <float> ra-in: root.full ? root.out3(root.seg(90, 470)) : 1;
+    property <float> ra-go: root.full ? 1 - root.out5(root.seg(90, 720)) : root.settle ? 0.3 * root.bump(root.seg(0, 900)) : 0;
+    property <float> rb-in: root.full ? root.out3(root.seg(160, 540)) : 1;
+    property <float> rb-go: root.full ? 1 - root.out5(root.seg(160, 790)) : root.settle ? 0.3 * root.bump(root.seg(60, 960)) : 0;
+    property <float> rc-in: root.full ? root.out3(root.seg(230, 610)) : 1;
+    property <float> rc-go: root.full ? 1 - root.out5(root.seg(230, 860)) : root.settle ? 0.3 * root.bump(root.seg(120, 1020)) : 0;
+    // Плитка с иконкой: приходит снизу с лёгким перелётом масштаба; задняя пластина
+    // доворачивается следом, иконка внутри догоняет плитку — видна глубина
+    property <float> tile-in: root.full ? root.out3(root.seg(100, 360)) : 1;
+    property <float> tile-zoom: root.full ? 0.86 + 0.14 * root.back(root.seg(100, 600)) : root.settle ? 1 + 0.035 * root.bump(root.seg(60, 720)) : 1;
+    property <float> tile-dy: root.full ? 0.035 * (1 - root.out5(root.seg(100, 640))) : 0;
+    property <float> back-in: root.full ? root.out3(root.seg(150, 430)) : 1;
+    property <angle> back-turn: root.full ? 9deg * (1 - root.out5(root.seg(150, 700))) : root.settle ? -2.5deg * root.bump(root.seg(80, 820)) : 0deg;
+    property <float> back-dx: root.full ? -0.02 * (1 - root.out5(root.seg(150, 700))) : 0;
+    property <float> glyph-in: root.full ? root.out3(root.seg(180, 430)) : 1;
+    property <float> glyph-zoom: root.full ? 0.9 + 0.1 * root.back(root.seg(180, 680)) : root.settle ? 1 + 0.06 * root.bump(root.seg(120, 780)) : 1;
+    property <float> flare: root.full ? 0.9 * root.bump(root.seg(320, 950)) : root.settle ? 0.8 * root.bump(root.seg(120, 900)) : 0;
+    property <float> divider-in: root.full ? root.out3(root.seg(240, 620)) : 1;
+    // Текст: марка первой, строки названия следом, с затуханием движения к концу
+    property <float> brand-in: root.full ? root.out3(root.seg(220, 500)) : 1;
+    property <float> brand-dx: root.full ? 0.03 * (1 - root.out5(root.seg(220, 680))) : root.settle ? 0.008 * root.bump(root.seg(140, 640)) : 0;
+    property <float> line1-in: root.full ? root.out3(root.seg(300, 580)) : 1;
+    property <float> line1-dx: root.full ? 0.042 * (1 - root.out5(root.seg(300, 780))) : root.settle ? 0.01 * root.bump(root.seg(200, 720)) : 0;
+    property <float> line2-in: root.full ? root.out3(root.seg(370, 650)) : 1;
+    property <float> line2-dx: root.full ? 0.042 * (1 - root.out5(root.seg(370, 850))) : root.settle ? 0.01 * root.bump(root.seg(260, 780)) : 0;
+    // Световой проход в конце вступления
+    property <float> sweep-p: root.seg(560, 1150);
+
+    // ---------- параллакс при наведении (доли ширины кадра) и спокойная жизнь
+    property <float> L: root.level;
+
+    // Статичная картинка: покой, без анимаций или пока сцена не движется
+    if !root.layered && root.art.ready: Image {
+        source: root.art.flat;
+        image-fit: cover;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    // Картинка без слоёв (обложка владельца): лёгкое приближение и параллакс целиком
+    if !root.art.ready && root.has-cover: Image {
+        property <float> lvl: root.active && Theme.motion ? 1 : 0;
+        animate lvl { duration: 450ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        source: root.source;
+        image-fit: cover;
+        width: parent.width * (1 + 0.045 * self.lvl);
+        height: parent.height * (1 + 0.045 * self.lvl);
+        x: (parent.width - self.width) / 2 + ((root.pointer-x / max(1px, root.width)) - 0.5) * -14px * self.lvl;
+        y: (parent.height - self.height) / 2 + ((root.pointer-y / max(1px, root.height)) - 0.5) * -8px * self.lvl;
+    }
+
+    if root.layered: Rectangle {
+        width: root.fw;
+        height: root.fh;
+
+        // Свет фона: медленнее всех, «дышит»
+        Layer {
+            l: root.art.glow;
+            fw: root.fw;
+            fh: root.fh;
+            dx: -0.005 * root.bx * root.L;
+            dy: -0.004 * root.by * root.L;
+            zoom: root.glow-zoom;
+            opacity: root.glow-in;
+        }
+        Layer {
+            l: root.art.glow;
+            fw: root.fw;
+            fh: root.fh;
+            dx: -0.005 * root.bx * root.L;
+            dy: -0.004 * root.by * root.L;
+            zoom: 1.04;
+            opacity: root.amb * 0.45 * (0.5 + 0.5 * root.wave(5.2s, 0));
+        }
+        // Дальние линии
+        Layer {
+            l: root.art.far;
+            fw: root.fw;
+            fh: root.fh;
+            dx: root.far-dx - 0.008 * root.bx * root.L + 0.004 * root.amb * root.wave(13s, 0.2);
+            dy: -0.005 * root.by * root.L;
+            opacity: root.far-in;
+        }
+        // Звёзды
+        Layer {
+            l: root.art.stars;
+            fw: root.fw;
+            fh: root.fh;
+            dx: -0.012 * root.bx * root.L;
+            dy: -0.008 * root.by * root.L + 0.004 * root.amb * root.wave(14s, 0.5);
+            opacity: root.stars-in * (1 - 0.25 * root.amb * (0.5 + 0.5 * root.wave(3.4s, 0.1)));
+        }
+        // Ленты: каждая дрейфует по-своему, яркость медленно переливается
+        Layer {
+            l: root.art.ribbon-a;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.035 * root.ra-go - 0.01 * root.bx * root.L + 0.006 * root.amb * root.wave(9s, 0);
+            dy: -0.03 * root.ra-go - 0.006 * root.by * root.L + 0.005 * root.amb * root.wave(11s, 0.3);
+            opacity: root.ra-in * (1 - 0.18 * root.amb * (0.5 + 0.5 * root.wave(6s, 0)));
+        }
+        Layer {
+            l: root.art.ribbon-b;
+            fw: root.fw;
+            fh: root.fh;
+            dx: -0.035 * root.rb-go - 0.01 * root.bx * root.L + 0.005 * root.amb * root.wave(10.5s, 0.4);
+            dy: -0.006 * root.by * root.L + 0.004 * root.amb * root.wave(12s, 0.1);
+            opacity: root.rb-in * (1 - 0.18 * root.amb * (0.5 + 0.5 * root.wave(7s, 0.35)));
+        }
+        Layer {
+            l: root.art.ribbon-c;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.03 * root.rc-go - 0.01 * root.bx * root.L + 0.006 * root.amb * root.wave(12s, 0.7);
+            dy: 0.035 * root.rc-go - 0.006 * root.by * root.L + 0.004 * root.amb * root.wave(9.5s, 0.6);
+            opacity: root.rc-in * (1 - 0.18 * root.amb * (0.5 + 0.5 * root.wave(6.6s, 0.7)));
+        }
+
+        // Искры: появляются по очереди с лёгким перелётом, потом мерцают каждая в свой такт
+        for s[i] in root.art.sparks: Image {
+            property <float> pop: root.full ? root.back(root.seg(460 + i * 80, 840 + i * 80)) : 1;
+            property <float> wink: root.settle ? 0.7 * root.bump(root.seg(300 + i * 90, 700 + i * 90)) : 0;
+            property <float> tw: 0.5 + 0.5 * root.wave(1.7s + i * 0.37s, i * 0.29);
+            source: root.art.spark;
+            image-fit: fill;
+            width: s.s * root.fw;
+            height: s.s * root.fw;
+            x: s.x * root.fw - self.width / 2 - 0.014 * root.bx * root.L * root.fw;
+            y: s.y * root.fh - self.height / 2 - 0.009 * root.by * root.L * root.fw;
+            transform-scale: max(0, self.pop) * (1 + self.wink + 0.35 * root.amb * (self.tw - 0.5));
+            opacity: (root.full ? root.out3(root.seg(460 + i * 80, 700 + i * 80)) : 1) * (1 - 0.35 * root.amb * (1 - self.tw));
+        }
+
+        // Задняя стеклянная пластина: глубже плитки, поворачивается навстречу курсору
+        Layer {
+            l: root.art.tile-back;
+            fw: root.fw;
+            fh: root.fh;
+            dx: root.back-dx + 0.01 * root.ix * root.L;
+            dy: root.tile-dy + 0.007 * root.iy * root.L + 0.004 * root.amb * root.wave(4.6s, 0.15);
+            zoom: root.tile-zoom;
+            turn: root.back-turn - 2deg * root.ix * root.L;
+            pivot-x: root.art.icon-x * root.fw;
+            pivot-y: root.art.icon-y * root.fh;
+            opacity: root.back-in;
+        }
+        // Передняя плитка с ореолом и кромкой: главный план, сильнее всех реагирует на
+        // курсор — смещение, наклон, приближение; медленно покачивается по вертикали
+        Layer {
+            l: root.art.halo;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.018 * root.ix * root.L;
+            dy: root.tile-dy + 0.012 * root.iy * root.L + 0.006 * root.amb * root.wave(4.6s, 0);
+            zoom: root.tile-zoom * (1 + 0.03 * root.L);
+            turn: 3deg * root.ix * root.L;
+            pivot-x: root.art.icon-x * root.fw;
+            pivot-y: root.art.icon-y * root.fh;
+            opacity: root.tile-in;
+        }
+        // Вспышка ореола: вступление и мягкое дыхание при наведении
+        Layer {
+            l: root.art.halo;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.018 * root.ix * root.L;
+            dy: root.tile-dy + 0.012 * root.iy * root.L + 0.006 * root.amb * root.wave(4.6s, 0);
+            zoom: root.tile-zoom * (1 + 0.03 * root.L);
+            turn: 3deg * root.ix * root.L;
+            pivot-x: root.art.icon-x * root.fw;
+            pivot-y: root.art.icon-y * root.fh;
+            opacity: min(1, root.flare + root.amb * 0.55 * (0.5 + 0.5 * root.wave(3.8s, 0.2)));
+        }
+        Layer {
+            l: root.art.tile;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.018 * root.ix * root.L;
+            dy: root.tile-dy + 0.012 * root.iy * root.L + 0.006 * root.amb * root.wave(4.6s, 0);
+            zoom: root.tile-zoom * (1 + 0.03 * root.L);
+            turn: 3deg * root.ix * root.L;
+            pivot-x: root.art.icon-x * root.fw;
+            pivot-y: root.art.icon-y * root.fh;
+            opacity: root.tile-in;
+        }
+        // Оригинальная иконка: внутри плитки, но ещё ближе к зрителю — смещается и
+        // наклоняется чуть больше плитки и отстаёт от неё в покачивании
+        Layer {
+            l: root.art.glyph;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.026 * root.ix * root.L;
+            dy: root.tile-dy + 0.017 * root.iy * root.L + 0.006 * root.amb * root.wave(4.6s, -0.06);
+            zoom: root.glyph-zoom * root.tile-zoom * (1 + 0.045 * root.L);
+            turn: 4deg * root.ix * root.L;
+            pivot-x: root.art.icon-x * root.fw;
+            pivot-y: root.art.icon-y * root.fh;
+            opacity: root.glyph-in;
+        }
+        Layer {
+            l: root.art.rim;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.018 * root.ix * root.L;
+            dy: root.tile-dy + 0.012 * root.iy * root.L + 0.006 * root.amb * root.wave(4.6s, 0);
+            zoom: root.tile-zoom * (1 + 0.03 * root.L);
+            turn: 3deg * root.ix * root.L;
+            pivot-x: root.art.icon-x * root.fw;
+            pivot-y: root.art.icon-y * root.fh;
+            opacity: root.tile-in;
+        }
+        // Разделитель вырастает от середины
+        Layer {
+            l: root.art.divider;
+            fw: root.fw;
+            fh: root.fh;
+            dx: 0.014 * root.tx * root.L;
+            dy: 0.006 * root.ty * root.L;
+            height: root.art.divider.h * root.fh * max(0.001, root.divider-in);
+            y: (root.art.divider.y + root.art.divider.h * (1 - root.divider-in) / 2) * root.fh + 0.006 * root.ty * root.L * root.fw;
+            opacity: root.divider-in;
+        }
+        // Марка и строки названия: свой план, своя скорость за курсором. При наведении
+        // текст делает небольшой шаг вправо — независимо от иконки; после появления стоит
+        // на месте и читается
+        Layer {
+            l: root.art.brand;
+            fw: root.fw;
+            fh: root.fh;
+            dx: root.brand-dx + 0.012 * root.tx * root.L + 0.007 * root.L;
+            dy: 0.007 * root.ty * root.L;
+            opacity: root.brand-in;
+        }
+        Layer {
+            l: root.art.line1;
+            fw: root.fw;
+            fh: root.fh;
+            dx: root.line1-dx + 0.012 * root.tx * root.L + 0.004 * root.L;
+            dy: 0.007 * root.ty * root.L;
+            opacity: root.line1-in;
+        }
+        Layer {
+            l: root.art.line2;
+            fw: root.fw;
+            fh: root.fh;
+            dx: root.line2-dx + 0.012 * root.tx * root.L + 0.004 * root.L;
+            dy: 0.007 * root.ty * root.L;
+            opacity: root.line2-in;
+        }
+
+        // Частицы: редкие, поднимаются и гаснут; только пока сцена живёт
+        if root.amb > 0.01: Rectangle {
+            for i in 9: Rectangle {
+                property <float> period: 6 + (i * 7 - floor(i * 7 / 11) * 11) * 0.5;
+                property <float> phase: (root.t / 1s / self.period + i * 0.173) - floor(root.t / 1s / self.period + i * 0.173);
+                width: i == 3 || i == 7 ? 2.5px : 1.6px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: white;
+                x: root.fw * ((i * 0.618 + 0.07) - floor(i * 0.618 + 0.07)) + sin((self.phase + i * 0.3) * 360deg) * 5px - 0.016 * root.bx * root.L * root.fw;
+                y: root.fh * (1.05 - self.phase * 1.1);
+                opacity: root.amb * sin(self.phase * 180deg) * (i == 3 || i == 7 ? 0.75 : 0.45);
+            }
+        }
+
+        // Световой проход: в конце вступления — один, при наведении — редкие и медленные
+        Rectangle {
+            property <float> loop: (root.t / 6.5s) - floor(root.t / 6.5s);
+            property <float> at: root.intro-running && (root.full || root.settle) ? root.sweep-p : self.loop;
+            width: root.fw * 0.55;
+            height: root.fh;
+            x: -self.width + self.at * (root.fw + self.width * 2);
+            background: @linear-gradient(105deg, #FFFFFF00 0%, #FFFFFF05 30%, #FFFFFF12 50%, #FFFFFF05 70%, #FFFFFF00 100%);
+            opacity: root.intro-running && (root.full || root.settle) ? root.bump(root.sweep-p) : root.amb * 0.8 * root.bump(self.loop);
+        }
+    }
+
+    // Заглушка без обложки: спокойный знак типа ресурса
+    if !root.art.ready && !root.has-cover: Rectangle {
+        background: @linear-gradient(180deg, #161616 0%, #0A0A0A 100%);
+        Rectangle {
+            width: 96px;
+            height: 96px;
+            border-radius: 48px;
+            border-width: 1px;
+            border-color: Theme.card-border-hover;
+            opacity: 0.5;
+        }
+        Rectangle {
+            width: 62px;
+            height: 62px;
+            border-radius: 31px;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+        }
+        Text {
+            text: root.placeholder;
+            font-size: 12px;
+            font-weight: 600;
+            color: Theme.text-secondary;
+        }
+    }
+}

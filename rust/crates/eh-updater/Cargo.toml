@@ -1,0 +1,30 @@
+[package]
+name = "eh-updater"
+description = "Обновлятор Editor Helper: ставит проверенную версию, проверяет её запуск и возвращает прежнюю при сбое"
+version = "1.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "eh_updater"
+path = "src/lib.rs"
+
+[[bin]]
+name = "EditorHelperUpdater"
+path = "src/main.rs"
+
+[dependencies]
+eh-shared = { path = "../eh-shared" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+p256.workspace = true

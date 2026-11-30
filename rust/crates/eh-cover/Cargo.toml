@@ -1,0 +1,16 @@
+[package]
+name = "eh-cover"
+description = "Обложки карточек Editor Helper в едином чёрно-белом стиле (по образцу обложки After Effects)"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[[bin]]
+name = "eh-cover"
+path = "src/main.rs"

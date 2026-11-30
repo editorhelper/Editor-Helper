@@ -1,0 +1,67 @@
+[package]
+name = "eh-app"
+description = "Editor Helper для Windows: интерфейс на Slint"
+version = "1.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "EditorHelper"
+path = "src/main.rs"
+
+[dependencies]
+eh-client = { path = "../eh-client" }
+eh-shared = { path = "../eh-shared" }
+# Слои обложек в едином стиле: клиент собирает из них живую сцену
+eh-cover = { path = "../eh-cover" }
+slint = { version = "1.19", features = ["raw-window-handle-06", "image-default-formats", "unstable-winit-030"] }
+raw-window-handle = "0.6"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+# Фон на видеокарте под интерфейсом (та же версия, что у femtovg внутри Slint)
+glow = "0.18"
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+image ={ version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+rfd = { version = "0.15", default-features = false, features = ["tokio"] }
+# Поиск элементов по доступной подписи — только для сценарных проверок интерфейса
+i-slint-backend-testing = { version = "=1.19.0", default-features = false, optional = true }
+
+[features]
+# Сборка для tools/demo/snap.ps1 -Script: приложение само нажимает кнопки по сценарию
+ui-script = ["dep:i-slint-backend-testing"]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_HiDpi",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+] }
+# Системные уведомления Windows (toast): только WinRT-классы уведомлений и XML
+windows = { version = "0.62", default-features = false, features = ["std", "Data_Xml_Dom", "UI_Notifications"] }
+
+[build-dependencies]
+slint-build = "1.19"
+embed-resource = "3"

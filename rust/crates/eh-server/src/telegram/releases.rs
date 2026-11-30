@@ -1,5 +1,7 @@
-//! Только последний опубликованный Stable: точное имя EXE, SHA-256 и доверенная
-//! EHUPD1-подпись. Архив исходников/старый неполный релиз не подменяют установщик.
+//! Только последний опубликованный Stable: универсальный установщик
+//! `EditorHelper_Setup.exe` из него, SHA-256 и доверенная EHUPD1-подпись. Архив
+//! исходников/старый неполный релиз не подменяют установщик. Бот отправляет файл без
+//! подписи под ним — только сам установщик.
 use super::{
     bot_api::{BotApi, MAX_BOT_UPLOAD_BYTES},
     theme::{escape, Theme},
@@ -12,7 +14,7 @@ use eh_shared::{
     update_signature::{self, VerifyResult},
     SemVer,
 };
-use super::i18n::{tr, trf, Lang};
+use super::i18n::{tr, Lang};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -45,6 +47,9 @@ struct Release {
     #[serde(default)]
     assets: Vec<Asset>,
 }
+/// Что бот отправляет: универсальный установщик (сам ставит последнюю версию).
+const INSTALLER_NAME: &str = "EditorHelper_Setup.exe";
+
 #[derive(Clone)]
 pub struct Prepared {
     pub name: String,
@@ -196,7 +201,7 @@ impl StableInstallerService {
         let r = cache.latest.clone().ok_or_else(|| UNAVAILABLE.to_string())?;
         self.allowed(&r.tag_name).await?;
         let version = SemVer::parse(&r.tag_name).ok_or_else(|| UNAVAILABLE.to_string())?.to_string();
-        let name = format!("EditorHelper-Setup-{version}.exe");
+        let name = INSTALLER_NAME.to_string();
         let exe = exact_asset(&r, &name)?;
         if exe.size > MAX_INSTALLER_BYTES {
             return Err("Установщик превышает безопасный лимит проверки на сервере".into());
@@ -216,7 +221,7 @@ impl StableInstallerService {
         };
         let dir = self.config.data_dir.join("release-cache");
         tokio::fs::create_dir_all(&dir).await.map_err(|_| "Кэш установщика недоступен".to_string())?;
-        let path = dir.join(&name);
+        let path = dir.join(format!("EditorHelper_Setup-{version}.exe"));
         let p = path.clone();
         let expected = hash.clone();
         let size = exe.size;
@@ -320,15 +325,14 @@ impl StableInstallerService {
             }
         };
         if !Self::permitted(&access).await { Self::restriction(bot,theme,chat,l).await; return; }
-        let caption = trf(l, "Editor Helper {0} · Windows\nSHA-256: {1}\nПодпись издателя EHUPD1 проверена.", &[&prepared.version, &prepared.sha256]);
         if can_upload(prepared.size) {
             let cached_id = self.cache.lock().await.file_id.clone().filter(|(hash, _)| hash == &prepared.sha256).map(|(_, id)| id);
             let sent = match cached_id {
-                Some(id) => bot.send_document_reference(chat, &id, &caption).await,
+                Some(id) => bot.send_document_reference(chat, &id, "").await,
                 None => match tokio::fs::read(&prepared.path).await {
                     Ok(bytes) => {
                         if !Self::permitted(&access).await { Self::restriction(bot,theme,chat,l).await;return; }
-                        bot.send_document(chat, &prepared.name, bytes, Some(&caption)).await
+                        bot.send_document(chat, &prepared.name, bytes, None).await
                     },
                     Err(_) => {
                         self.fallback(bot, theme, chat, &prepared,&access,l).await;
@@ -383,7 +387,7 @@ fn trim_cache(dir: &Path, current: &Path) {
         .flatten()
         .filter(|e| {
             e.file_type().is_ok_and(|t| t.is_file())
-                && e.file_name().to_string_lossy().starts_with("EditorHelper-Setup-")
+                && { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with("EditorHelper-Setup-") || n.starts_with("EditorHelper_Setup-") }
                 && e.path().extension().is_some_and(|e| e == "exe")
         })
         .filter(|e| e.path() != current)

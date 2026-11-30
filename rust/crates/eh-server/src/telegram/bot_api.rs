@@ -380,7 +380,11 @@ impl BotApi {
     }
 
     pub async fn send_document_reference(&self, chat_id: &str, file_id: &str, caption: &str) -> Result<TgMessage, TelegramError> {
-        self.call("sendDocument", Some(json!({ "chat_id": chat_id, "document": file_id, "caption": caption })), None)
+        let mut body = json!({ "chat_id": chat_id, "document": file_id });
+        if !caption.trim().is_empty() {
+            body["caption"] = json!(caption);
+        }
+        self.call("sendDocument", Some(body), None)
             .await?
             .ok_or_else(|| TelegramError("sendDocument без результата".into()))
     }

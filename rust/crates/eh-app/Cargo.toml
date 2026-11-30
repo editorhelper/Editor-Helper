@@ -18,7 +18,7 @@ eh-shared = { path = "../eh-shared" }
 eh-cover = { path = "../eh-cover" }
 slint = { version = "1.19", features = ["raw-window-handle-06", "image-default-formats", "unstable-winit-030"] }
 raw-window-handle = "0.6"
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 # Фон на видеокарте под интерфейсом (та же версия, что у femtovg внутри Slint)
 glow = "0.18"
 tokio.workspace = true

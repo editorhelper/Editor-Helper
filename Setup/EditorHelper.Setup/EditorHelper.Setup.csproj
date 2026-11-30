@@ -1,0 +1,60 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Кастомный установщик Editor Helper в стиле Premium Cosmic.
+
+    Это самостоятельное WPF-приложение: свой безрамочный интерфейс, копирование
+    файлов, ярлыки, запись в реестр и собственный деинсталлятор — без Inno Setup
+    и его стандартного мастера.
+
+    Исходники установщика живут в отдельной папке Setup, отдельно от клиента;
+    иконка и логотип берутся из клиентского проекта по относительному пути.
+
+    Сборка два этапа:
+    1. dotnet publish этого проекта одним self-contained exe
+    2. Setup\pack-installer.cmd пакует payload (Deflate) и вшивает его в конец
+       exe: получается один EditorHelper-Setup-<версия>.exe
+
+    Деинсталлятор — тот же exe без вшитого payload (папка uninstall в
+    установленном приложении, запуск с ключом uninstall).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>EditorHelperSetup</AssemblyName>
+    <RootNamespace>EditorHelper.Setup</RootNamespace>
+    <!-- Версия одна на весь продукт: берём её из клиентского csproj, чтобы имя
+         установщика, запись в реестре и версия приложения не разъезжались -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\Editor Helper Client\EditorHelper.csproj')), '&lt;Version&gt;([^&lt;]+)&lt;/Version&gt;').Groups[1].Value)</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Editor Helper Setup</Product>
+    <Company>Editor Helper</Company>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>..\..\Editor Helper Client\Resources\app.ico</ApplicationIcon>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Паковщик — отдельный мини-проект в подпапке:
+         его исходник не входит в установщик -->
+    <Compile Remove="PackTool\**" />
+    <None Remove="PackTool\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EditorHelper.Setup.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Логотип: тот же avatar.png, что и в приложении. Путь относительный
+         от Setup\EditorHelper.Setup к папке клиента: абсолютных путей нет,
+         проект переносим целиком без правок -->
+    <Resource Include="..\..\Editor Helper Client\Resources\avatar.png" Link="Resources\avatar.png" />
+  </ItemGroup>
+
+</Project>

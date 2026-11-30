@@ -1,0 +1,41 @@
+note замер живых обложек (без записи кадров)
+page programs
+waitfor Adobe Photoshop
+wait 4000
+fps start
+wait 3000
+fps stop каталог-покой
+fps start
+hoverat Adobe Photoshop 0.5 0.2
+wait 3000
+fps stop наведение-3с
+fps start
+hoverat Adobe Photoshop 0.1 0.1
+hoverat Adobe Photoshop 0.3 0.15
+hoverat Adobe Photoshop 0.5 0.2
+hoverat Adobe Photoshop 0.7 0.25
+hoverat Adobe Photoshop 0.9 0.3
+hoverat Adobe Photoshop 0.7 0.1
+hoverat Adobe Photoshop 0.5 0.3
+hoverat Adobe Photoshop 0.3 0.4
+hoverat Adobe Photoshop 0.1 0.2
+hoverat HandBrake 0.5 0.2
+hoverat Topaz Photo AI 0.5 0.2
+hoverat Flowframes 0.5 0.2
+hoverat Topaz Video AI 0.5 0.2
+fps stop движение-курсора
+frames lv 1 10 | leave
+wait 1500
+fps start
+clickat Adobe Photoshop 0.5 0.2
+wait 2500
+fps stop открытие-с-перелётом
+fps start
+wait 4000
+fps stop страница-спокойная-жизнь
+click Назад в каталог
+wait 1500
+fps start
+wait 3000
+fps stop каталог-после-возврата
+nojobs

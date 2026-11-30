@@ -1,0 +1,19 @@
+login Тестер
+waitfor ~Тестер
+click Скрипты
+waitfor Batch Rename
+click Batch Rename
+waitfor Назад в каталог
+notoasts
+wait 300
+click Сохранить
+waitfor Добавлено в сохранённые
+wait 3300
+frames toastexit 10 40
+resize 1080 660
+wait 600
+snap 130-small-detail
+click Назад в каталог
+waitfor Batch Rename
+wait 800
+snap 131-small-catalog

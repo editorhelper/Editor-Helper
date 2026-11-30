@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Кадр плёнки со знаком воспроизведения и «сжатием» в полосы: видеокодек H.264 -->
+  <rect x="56" y="96" width="400" height="320" rx="34" fill="none" stroke="#fff" stroke-width="14"/>
+  <g fill="#fff">
+    <rect x="86" y="118" width="34" height="24" rx="5"/><rect x="146" y="118" width="34" height="24" rx="5"/><rect x="206" y="118" width="34" height="24" rx="5"/><rect x="266" y="118" width="34" height="24" rx="5"/><rect x="326" y="118" width="34" height="24" rx="5"/><rect x="386" y="118" width="34" height="24" rx="5"/>
+    <rect x="86" y="370" width="34" height="24" rx="5"/><rect x="146" y="370" width="34" height="24" rx="5"/><rect x="206" y="370" width="34" height="24" rx="5"/><rect x="266" y="370" width="34" height="24" rx="5"/><rect x="326" y="370" width="34" height="24" rx="5"/><rect x="386" y="370" width="34" height="24" rx="5"/>
+  </g>
+  <rect x="86" y="160" width="340" height="192" rx="12" fill="#5c5c5c"/>
+  <polygon points="190,204 190,308 282,256" fill="#fff"/>
+  <g fill="#fff"><rect x="312" y="216" width="12" height="80" rx="4" opacity="0.95"/><rect x="338" y="228" width="12" height="56" rx="4" opacity="0.75"/><rect x="364" y="240" width="12" height="32" rx="4" opacity="0.55"/></g>
+</svg>

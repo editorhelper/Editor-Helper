@@ -1,0 +1,96 @@
+// Прокрутка со своей тонкой полосой (как ScrollViewer в Styles.xaml).
+//
+// Колесо: каждый щелчок сдвигает цель, а видимая позиция догоняет её по мягкой кривой —
+// без рывка на шаг колеса. Новый щелчок во время движения просто переносит цель:
+// скорость сохраняется, прокрутка не «спотыкается». Перетаскивание полосы и переход
+// наверх — без задержки. Без анимаций (настройка, системное уменьшение движения) —
+// обычная мгновенная прокрутка.
+
+import { Theme, Motion } from "theme.slint";
+
+export component Scroller inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> viewport-y: 0;
+    in property <length> pad-right: 0;
+    out property <length> visible-width: root.width - root.pad-right;
+    callback scrolled();
+
+    // Нижняя граница прокрутки (отрицательная или ноль)
+    property <length> min-y: min(0, root.height - max(root.content-height, root.height));
+    // Плавная позиция: к ней привязано окно просмотра
+    property <bool> gliding;
+    animate viewport-y { duration: root.gliding ? 280ms : 0ms; easing: cubic-bezier(0.25, 0.75, 0.3, 1); }
+    // Цель прокрутки колесом: копится, пока позиция её догоняет
+    property <length> target: 0;
+
+    // Содержимое уменьшилось (поиск, другая страница): позиция не уходит за край
+    changed min-y => {
+        if (root.viewport-y < root.min-y) {
+            root.gliding = false;
+            root.viewport-y = root.min-y;
+            root.target = root.min-y;
+        }
+    }
+
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        viewport-height: max(root.content-height, root.height);
+        viewport-width: root.width;
+        viewport-y: root.viewport-y;
+        interactive: false;
+        wheel := TouchArea {
+            width: root.width;
+            height: max(root.content-height, root.height);
+            scroll-event(e) => {
+                if (e.delta-y == 0) {
+                    return reject;
+                }
+                // Цель считается от уже назначенной: быстрые щелчки складываются
+                root.target = max(root.min-y, min(0, (root.gliding ? root.target : root.viewport-y) + e.delta-y));
+                root.gliding = Theme.motion;
+                root.viewport-y = root.target;
+                root.scrolled();
+                accept
+            }
+            @children
+        }
+    }
+
+    // Полоса появляется, только если есть что прокручивать
+    property <bool> scrollable: root.content-height > root.height + 1px;
+    property <length> thumb-h: root.scrollable ? max(36px, root.height * root.height / root.content-height) : 0;
+    property <length> track: root.height - root.thumb-h - 8px;
+    property <float> ratio: root.scrollable ? -root.viewport-y / (root.content-height - root.height) : 0;
+
+    thumb := Rectangle {
+        visible: root.scrollable;
+        x: root.width - 9px;
+        y: 4px + root.track * max(0, min(1, root.ratio));
+        width: drag.has-hover || drag.pressed ? 7px : 5px;
+        height: root.thumb-h;
+        border-radius: 3px;
+        background: drag.pressed || drag.has-hover ? Theme.scroll-thumb-hover : Theme.scroll-thumb;
+        animate width, background { duration: Motion.fast; easing: Motion.standard; }
+        drag := TouchArea {
+            property <length> start-viewport;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { self.start-viewport = root.viewport-y; }
+            }
+            moved => {
+                if (self.pressed && root.track > 0) {
+                    root.gliding = false;
+                    root.viewport-y = max(root.min-y, min(0, self.start-viewport - (self.mouse-y - self.pressed-y) * (root.content-height - root.height) / root.track));
+                    root.target = root.viewport-y;
+                    root.scrolled();
+                }
+            }
+        }
+    }
+
+    public function to-top() {
+        root.gliding = false;
+        root.viewport-y = 0;
+        root.target = 0;
+    }
+}

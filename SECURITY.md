@@ -1,51 +1,75 @@
-# Security Policy
+# Политика безопасности Editor Helper
 
-## Supported versions
+## Как сообщить об уязвимости
 
-Only the latest release receives security fixes. The app updates itself from
-GitHub Releases — keeping it current is the supported state.
+**Не открывайте публичный issue.** Сообщите приватно через GitHub:
+вкладка **Security** → **Report a vulnerability** (Private vulnerability reporting).
 
-## Reporting a vulnerability
+Опишите:
 
-**Do not open a public issue for security problems.**
+- компонент: клиент Windows, сервер, веб-админка, Telegram-бот, установщик или обновлятор;
+- версию;
+- шаги воспроизведения;
+- что может сделать атакующий.
 
-Use [GitHub private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-handling-security-vulnerabilities)
-(Report a vulnerability button on the Security tab), or email the maintainer
-directly. Include:
+Если подходит, приложите минимальный безопасный пример.
 
-- description of the issue and its impact,
-- steps or proof-of-concept to reproduce it,
-- affected component (client, server, or update pipeline),
-- the version you tested against.
+Что будет дальше:
 
-You will get an acknowledgement within a few days. Please avoid public
-disclosure until a fix is released.
+| Срок | Что происходит |
+|---|---|
+| до 3 рабочих дней | Ответ |
+| до 10 дней | Оценка серьёзности |
+| сразу после проверки | Исправление и выпуск: CRITICAL и HIGH в первую очередь |
 
-## Security model (what is and isn't protected)
+Сообщившего упоминаем в описании выпуска, если он не против.
 
-**Client:** holds no secrets by design. The session token is DPAPI-protected
-per-user; the device identity key never leaves the machine in clear. Anyone
-can decompile the client (the source is open) — nothing in it grants
-privileges.
+Пожалуйста, при исследовании:
 
-**Server:** every privileged operation re-checks the role at execution time
-from a server-verified session. Client-supplied Telegram IDs, usernames and
-roles are never trusted. SSRF guard rejects private/link-local/CGNAT
-addresses on external file URLs including after redirects. Rate limits apply
-per route tier; request body sizes are capped per endpoint class. Admin and
-Telegram secrets live only in server environment variables or the
-gitignored `server-data/`.
+- проверяйте только **свой** экземпляр сервера (см. [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)) и свои аккаунты;
+- не атакуйте официальный сервер, его пользователей, Telegram, GitHub и другие сторонние сервисы;
+- не проводите нагрузочные атаки (DoS);
+- не скачивайте чужие данные;
+- не публикуйте детали до выхода исправления.
 
-**Updates:** the client talks to GitHub over HTTPS only, and accepts a
-release artifact only if the same CI run published a `.sha256` asset for it;
-a missing or mismatched checksum aborts the update. The client never
-executes commands from release notes or metadata, and never passes a GitHub
-token (reading public releases is anonymous; publishing is a server-side
-GitHub Actions job).
+## Поддерживаемые версии
 
-**Known limitation:** installer binaries are not Authenticode-signed (no
-code-signing certificate). Checksum verification pins the file to the GitHub
-release that CI built, but Windows SmartScreen will still show its standard
-"unknown publisher" prompt on first run. Signing will be added when a
-certificate is available; the pipeline has a dedicated checksum step that
-will complement a signature, not be replaced by it.
+| Версия | Исправления безопасности |
+|---|---|
+| Rust-клиент и сервер `0.6.x` (бета) | да |
+| C#-клиент `0.5.x` (стабильный канал) | только критические, до перехода на Rust |
+| старше | нет |
+
+## Модель безопасности кратко
+
+Атакующий знает весь исходный код и API. Защита не держится на скрытности.
+
+- **Серверные проверки.** Права проверяет сервер на каждом запросе: роль Owner приходит только из конфигурации сервера (`EDITORHELPER_OWNER_TELEGRAM_ID`). Клиент не может назначить себе роль или бета-доступ.
+- **Секреты только на сервере.** В клиенте и в репозитории нет ни одного секрета: ни токена бота, ни ключей API, ни токенов GitHub. В клиент вшиты только **открытые** ключи проверки подписи.
+- **Подписанные обновления.** Установщики подписаны (ECDSA P-256), клиент проверяет SHA-256 и подпись до запуска. Обновлятор проверяет их ещё раз прямо перед установкой.
+- **Подписанная политика.** Глобальный откат и остановка раздачи передаются подписанной политикой. Её подписывает отдельный ключ, не ключ релизов. Защиты политики:
+  - номер и срок, поэтому старую политику нельзя подсунуть повторно;
+  - откат только на подписанный релиз;
+  - откат только вниз и не ниже `ROLLBACK_FLOOR`.
+- **Вход через Telegram.**
+  - Вход привязан к устройству, которое его начало.
+  - Первая привязка привилегированного аккаунта требует выбрать число.
+  - Владелец получает оповещение о каждом входе.
+- **Архивы.**
+  - Пути проверяются до записи.
+  - Ссылки (symlink) отклоняются.
+  - Запись не может быть больше заявленного размера.
+  - Число файлов ограничено.
+
+## Автоматические проверки
+
+На каждый push и pull request запускаются:
+
+- тесты, включая регрессионные тесты безопасности (`redteam_*`);
+- cargo clippy;
+- cargo-audit и cargo-deny;
+- gitleaks по всей истории;
+- CodeQL;
+- actionlint и запрет незакреплённых Actions.
+
+Локально перед выпуском обязателен `rust/tools/release-gate.ps1`: без него `make-dist.ps1` не соберёт релиз.

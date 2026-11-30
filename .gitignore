@@ -1,15 +1,36 @@
 # Сборка
 bin/
+!rust/crates/*/src/bin/
+rust/crates/*/src/bin/*
+!rust/crates/*/src/bin/*.rs
 obj/
 dist/
 TestOutput/
 
-# Релизные артефакты: воспроизводятся из кода, бинарники в git не нужны
-Release/payload/
-Release/publish/
-Release/obfuscated/
-Release/_verify/
+# Итоговые сборки проекта (артефакты CI, в git не нужны)
+/
+
+# Релизные артефакты: воспроизводятся из кода, бинарники в git не нужны.
+# Payload и publish клиента, промежуточная сборка установщика (Setup\build)
+# и итоговые дистрибутивы (Setup\output) воспроизводимы из исходников
+Editor Helper Client/Release/payload/
+Editor Helper Client/Release/publish/
+Setup/build/
+Setup/output/
+Setup/EditorHelper.Setup/SfxStub/bin/
+Setup/EditorHelper.Setup/SfxStub/obj/
 *.exe.sha256
+
+# Данные сервера: каталог, обнаруженные документы, загруженные архивы, секреты.
+# Здесь лежат admin-token.txt и secrets.json с токеном бота — в git нельзя.
+server-data/
+*/server-data/
+
+# Файлы секретов где бы то ни было
+secrets.json
+admin-token.txt
+.env
+.env.local
 
 # Пользовательские данные клиента (появляются рядом с exe при портативном запуске)
 settings.json
@@ -32,3 +53,10 @@ updates/
 # ОС
 Thumbs.db
 .DS_Store
+
+# Артефакты развертывания (публикация на сервере)
+deploy/
+!rust/tools/deploy/
+rust/tools/deploy/*
+!rust/tools/deploy/activate-verified.py
+!rust/tools/deploy/smoke-staged.py

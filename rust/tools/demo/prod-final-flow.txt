@@ -1,0 +1,18 @@
+note прод: каталог, наведение, страница программы
+page all
+waitfor Adobe Photoshop
+wait 2500
+snap 80-prod-catalog
+hoverat Topaz Video AI 0.5 0.3
+wait 1200
+snap 81-prod-hover
+clickat Adobe Photoshop 0.5 0.25
+waitfor Описание
+wait 1300
+snap 82-prod-photoshop
+scroll Описание -700
+wait 600
+snap 83-prod-photoshop-info
+click Назад в каталог
+waitfor HandBrake
+nojobs

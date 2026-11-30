@@ -1,0 +1,22 @@
+note боевой каталог: обложки, наведение, клик по обложке (гость, без входа)
+page all
+waitfor Adobe Photoshop
+wait 2500
+snap 40-prod-catalog
+hoverat Adobe Photoshop 0.85 0.4
+absent Установить
+snap 41-prod-hover
+clickat Adobe Photoshop 0.9 0.45
+waitfor Описание
+nojobs
+wait 1500
+snap 42-prod-photoshop
+click 2022
+wait 300
+nojobs
+act Назад в каталог
+gone Описание
+scroll Adobe Photoshop -400
+wait 1500
+snap 43-prod-catalog-scrolled
+nojobs

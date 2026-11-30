@@ -1,0 +1,105 @@
+note роли и нужные программы: изолированный демо-стенд, редакторы подменены (EH_FAKE_EDITORS_FILE), настоящие программы не ставятся
+note запуск: snap.ps1 -EditorCard -FakeEditorsFile <файл> -Script tools\demo\requirements-flow.txt; путь файла — в первой строке setfile
+note --- знаки ролей: владелец
+login Хозяин
+waitfor OWNER
+snap 500-topbar-owner
+click Хозяин
+waitfor Роль: OWNER
+snap 501-account-menu
+act Хозяин
+gone Роль: OWNER
+
+note --- 1. After Effects нет: установка плагина не начинается, диалог «Необходим»
+setfile %FAKE% | After Effects=
+page plugins
+wait 900
+type Поиск по названию | Glow Pro
+waitfor Glow Pro
+clickat Glow Pro 0.5 0.2
+waitfor Нужна программа
+expect Adobe After Effects 2024, 2025
+snap 502-detail-requires
+click Скачать
+waitfor Необходим Adobe After Effects
+expect ~Программа не обнаружена на вашем компьютере
+snap 503-missing
+note --- 8. «Отмена» закрывает диалог и ничего не скачивает
+click Отмена
+gone Необходим Adobe After Effects
+nojobs
+note --- 7. «Найти After Effects» открывает карточку программы
+click Скачать
+waitfor Найти After Effects
+click Найти After Effects
+waitfor ~Программа для визуальных эффектов и моушн-дизайна
+snap 504-find-opened
+nojobs
+
+note --- 3. несовместимая версия: стоит только 2020
+setfile %FAKE% | After Effects=2020
+click Назад в каталог
+wait 900
+type Поиск по названию | Glow Pro
+waitfor Glow Pro
+clickat Glow Pro 0.5 0.2
+waitfor Нужна программа
+click Скачать
+waitfor Несовместимая версия After Effects
+expect ~Обнаружена версия: After Effects 2020
+snap 505-incompatible
+click Открыть After Effects 2024
+waitfor ~Программа для визуальных эффектов и моушн-дизайна
+snap 506-open-suitable-version
+nojobs
+
+note --- 6. версия не определяется: выбор за пользователем
+setfile %FAKE% | After Effects=?
+click Назад в каталог
+wait 900
+type Поиск по названию | Glow Pro
+waitfor Glow Pro
+clickat Glow Pro 0.5 0.2
+waitfor Нужна программа
+click Скачать
+waitfor Не удалось проверить версию After Effects
+snap 507-unverified
+click Отмена
+gone Не удалось проверить версию After Effects
+nojobs
+
+note --- 4 и 9. «поставили» After Effects 2024 рядом с 2020: повторная проверка видит его, диалога нет
+setfile %FAKE% | After Effects=2020,2024
+click Скачать
+wait 2500
+absent Необходим Adobe After Effects
+absent Несовместимая версия After Effects
+absent Не удалось проверить версию After Effects
+snap 508-ready-download-started
+
+note --- 2. Photoshop установлен (две версии): скрипт скачивается без вопросов
+setfile %FAKE% | Photoshop=2020,2025
+click Назад в каталог
+page scripts
+wait 900
+type Поиск по названию | Batch Rename
+waitfor Batch Rename
+clickat Batch Rename 0.5 0.2
+waitfor Нужна программа
+click Скачать
+wait 2500
+absent ~Необходим Adobe Photoshop
+waitfor Скачано
+snap 509-photoshop-ready
+
+note --- 10. обычная программа без нужной программы: проверки нет
+click Назад в каталог
+page programs
+wait 900
+type Поиск по названию | Demo Studio
+waitfor Demo Studio
+clickat Demo Studio 0.5 0.2
+waitfor ~Demo Studio
+absent Нужна программа
+snap 510-program-no-requirement
+note готово

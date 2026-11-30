@@ -1,0 +1,27 @@
+click Скрипты
+waitfor Ресурсов: 3
+click Batch Rename
+waitfor Назад в каталог
+click Скачать
+waitfor Показать в папке
+click Установить
+waitfor Подтвердите установку
+click ~Установить
+waitfor Скопировать инструкции
+act Закрыть
+gone Скопировать инструкции
+note после act
+click Установить
+waitfor Подтвердите установку
+click ~Установить
+waitfor Скопировать инструкции
+click Закрыть
+gone Скопировать инструкции
+note после click
+act Сохранить
+waitfor Вход в аккаунт
+key Escape
+gone Вход в аккаунт
+note сердечко через act
+click Сохранить
+waitfor Вход в аккаунт

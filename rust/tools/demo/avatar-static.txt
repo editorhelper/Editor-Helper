@@ -1,0 +1,16 @@
+# Аватарка без анимаций (настройка «эффекты» выключена или «уменьшить движение» в системе):
+# композиция сразу в покое, без вступления и движения за курсором.
+#   powershell -File tools\demo\snap.ps1 -NoEffects -Script tools\demo\avatar-static.txt
+
+timeout 20000
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+page all
+wait 600
+page home
+wait 300
+snap 850-static-at-once
+hoverat Эмблема Editor Helper 0.92 0.08
+wait 1200
+snap 851-static-cursor

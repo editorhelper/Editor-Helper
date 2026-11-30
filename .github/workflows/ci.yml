@@ -2,24 +2,101 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   client:
-    name: Client build
+    name: Client build & tests
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 8.0.x
 
       - name: Build
-        run: dotnet build EditorHelper.sln -c Release --nologo
+        run: dotnet build "Editor Helper Client/EditorHelper.sln" -c Release --nologo
+
+      - name: Tests
+        run: dotnet run -c Release --project "Editor Helper Client/tests/EditorHelper.Tests/EditorHelper.Tests.csproj" --nologo
+
+  server:
+    name: Server build & tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build "Editor Helper Server/EditorHelper.Server.sln" -c Release --nologo
+
+      # Права доступа, подписи обновлений, beta-канал, лимиты
+      - name: Tests
+        run: dotnet run -c Release --project "Editor Helper Server/tests/EditorHelper.Server.Tests/EditorHelper.Server.Tests.csproj" --nologo
+
+  publish-clean:
+    name: Server publish carries no local data
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      # Web SDK по умолчанию подтягивает *.json: секреты из рабочей папки данных уезжали бы
+      # вместе с релизом. Кладём приманку в server-data и убеждаемся, что в публикацию она не попала.
+      - name: Publish and look for local data
+        shell: pwsh
+        run: |
+          $data = "Editor Helper Server/EditorHelper.Server/server-data"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          '{"TelegramToken":"must-not-ship"}' | Out-File "$data/secrets.json" -Encoding utf8
+          dotnet publish "Editor Helper Server/EditorHelper.Server/EditorHelper.Server.csproj" -c Release -r linux-x64 --self-contained false -o publish-check --nologo
+          $bad = Get-ChildItem publish-check -Recurse -File | Where-Object { $_.FullName -match 'server-data' -or $_.Name -match '^(secrets|admin-token)' -or $_.Name -like 'identity.db*' }
+          if ($bad) { throw "Publish output contains local data: $($bad.FullName -join ', ')" }
+          Write-Host "publish output is clean"
+
+  installer:
+    name: Installer & signer tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      # Установка, обновление, откат при сбое, прерванная установка, удаление
+      - name: Installer tests
+        run: dotnet run -c Release --project "Setup/tests/EditorHelper.Setup.Tests/EditorHelper.Setup.Tests.csproj" --nologo
+
+      - name: Build update signer
+        run: dotnet build "Tools/UpdateSigner/UpdateSigner.csproj" -c Release --nologo
+
+  repo-checks:
+    name: Repository checks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Ключ в клиенте и в репозитории должен быть один и тот же
+      - name: Update signing key in sync
+        shell: pwsh
+        run: ./scripts/check-update-key.ps1
+
+      # Скрипт веб-админки должен парситься
+      - name: Admin panel script syntax
+        shell: pwsh
+        run: ./scripts/check-admin-js.ps1

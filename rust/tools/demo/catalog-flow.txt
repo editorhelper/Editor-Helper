@@ -1,0 +1,56 @@
+note каталог: наведение и клики по карточкам ничего не скачивают
+page all
+waitfor Demo Studio
+snap 30-catalog
+note наведение: обложка на месте, никаких «Установить»/«Скачать» поверх
+hoverat Demo Studio 0.88 0.42
+absent Установить
+absent Скачать
+absent Выбрать версию
+absent ~Install
+snap 31-catalog-hover
+note клик в правый нижний угол обложки (там раньше пряталась кнопка установки)
+clickat Demo Studio 0.9 0.45
+waitfor Описание
+waitfor Назад в каталог
+nojobs
+snap 32-detail-from-cover
+note переключение версии не скачивает и не сбрасывает выбор
+waitfor Версия:
+click 2024
+wait 300
+nojobs
+expect 2024
+click 2021
+wait 300
+nojobs
+snap 33-detail-version-2021
+act Назад в каталог
+gone Описание
+note клик по названию и по пустому месту карточки обычного файла
+scroll Demo Studio -420
+waitfor Glow Pro
+clickat Glow Pro 0.93 0.9
+waitfor Описание
+nojobs
+act Назад в каталог
+gone Описание
+waitfor Glow Pro
+snap 36-catalog-after-back
+scroll Glow Pro -500
+waitfor Batch Rename
+click Batch Rename
+waitfor Описание
+nojobs
+snap 37-detail-file
+act Назад в каталог
+gone Описание
+note размеры окна
+resize 1040 720
+wait 500
+snap 34-catalog-narrow
+resize 1600 960
+wait 500
+snap 35-catalog-wide
+nojobs
+note готово

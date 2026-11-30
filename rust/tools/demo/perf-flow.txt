@@ -1,0 +1,17 @@
+note замер: покой и анимация при наведении
+page all
+waitfor Adobe Photoshop
+wait 4000
+note IDLE-START
+wait 10000
+note IDLE-END
+hoverat Adobe Photoshop 0.6 0.25
+wait 1000
+note HOVER-START
+wait 10000
+note HOVER-END
+hoverat ~Поиск по названию 0.5 0.5
+wait 1500
+note AFTER-START
+wait 10000
+note AFTER-END

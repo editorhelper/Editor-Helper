@@ -1,0 +1,21 @@
+note анимация обложек: покой, наведение, уход курсора
+page all
+waitfor Adobe Photoshop
+wait 2500
+snap 50-rest
+hoverat Adobe Photoshop 0.6 0.25
+wait 900
+snap 51-hover-a
+wait 1300
+snap 52-hover-b
+hoverat ~Поиск по названию 0.5 0.5
+wait 700
+snap 53-after-leave
+nojobs
+clickat Adobe Photoshop 0.5 0.25
+waitfor Описание
+wait 300
+snap 54-detail-intro
+wait 1200
+snap 55-detail-settled
+nojobs

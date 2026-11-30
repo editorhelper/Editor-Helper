@@ -1,0 +1,39 @@
+# Полный путь установки на стенде: фиктивный установщик из локального поста 501.
+#   powershell -File tools\demo\snap.ps1 -DemoInstaller -Script tools\demo\install-flow.txt
+# Нужны: cargo build -p eh-server; cargo build -p eh-app --features ui-script;
+#        cargo build --release -p eh-demo-installer
+
+note вход и карточка с установщиком
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+click Программы
+waitfor Demo Installer
+click Demo Installer
+waitfor Назад в каталог
+waitfor Установить
+snap 70-installer-card
+
+note отказ от запуска: файлы остаются, установщик не запускается
+click Установить
+waitfor Запустить установщик?
+snap 71-confirm-launch
+click Отмена
+gone Запустить установщик?
+waitfor ~Установщик не запущен
+snap 72-cancelled
+
+note запуск: ожидание установщика и проверка установки
+click Запустить установщик
+waitfor Запустить установщик?
+click Запустить
+waitfor ~Ожидание завершения установки
+snap 73-running
+waitfor Установлено
+gone ~Ожидание завершения установки
+snap 74-installed
+click Назад в каталог
+waitfor Demo Installer
+waitfor Установлено
+wait 600
+snap 75-catalog-installed

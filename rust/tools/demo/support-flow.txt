@@ -1,0 +1,21 @@
+# Раздел «Поддержка» в настройках: переключатель выключен по умолчанию, предпросмотр
+# данных появляется только после включения, кнопка без сервера с ботом сообщает об этом.
+#   powershell -File tools\demo\snap.ps1 -Script tools\demo\support-flow.txt
+
+timeout 20000
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+page settings
+wait 800
+wheel 800 500 -3000
+wait 800
+wheel 800 500 -3000
+wait 800
+snap 900-support-default
+click Приложить техническую информацию
+wait 500
+snap 901-support-preview
+click Написать в поддержку
+wait 1500
+snap 902-support-no-telegram

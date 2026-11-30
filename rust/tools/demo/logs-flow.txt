@@ -1,0 +1,54 @@
+stoponfail
+timeout 30000
+wait 1200
+expect Логи
+expect Поддержка
+expect Telegram
+expect Made by dekixh
+snap logs-toolbar
+act Поддержка
+act Telegram
+act Логи
+waitfor Поиск по логам
+wait 400
+snap logs-open
+type Поиск по логам | startup
+wait 300
+logcheck
+snap logs-search
+type Поиск по логам |
+act DEBUG
+wait 200
+logcheck
+act INFO
+act WARN
+act ERROR
+wait 200
+logcount 0
+act INFO
+act WARN
+act ERROR
+act DEBUG
+fps start
+logburst 20000
+waitfor ~burst complete
+logcheck
+fps stop logs-burst
+snap logs-burst
+act Автопрокрутка
+act Экспортировать
+waitfor Логи экспортированы
+act Очистить экран
+wait 250
+expect ~Строк: 0 / 2000
+snap logs-clear
+act Закрыть логи
+wait 400
+gone Поиск по логам
+resize 1080 660
+snap logs-narrow
+act Логи
+wait 400
+snap logs-narrow-console
+act Закрыть логи
+nojobs

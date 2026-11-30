@@ -1,0 +1,62 @@
+stoponfail
+timeout 20000
+wait 1600
+headercheck
+expect Made by dekixh
+snap header-wide
+hoverat Логи 0.5 0.5
+wait 500
+snap header-logs-hover
+hoverat Поддержка 0.5 0.5
+wait 500
+snap header-support-hover
+hoverat Telegram 0.5 0.5
+wait 500
+snap header-telegram-hover
+resize 1080 660
+wait 500
+headercheck
+hoverat Логи 0.5 0.5
+wait 650
+tooltipcheck Логи
+snap tooltip-logs
+hoverat Поддержка 0.5 0.5
+wait 650
+tooltipcheck Поддержка
+snap tooltip-support
+hoverat Telegram 0.5 0.5
+wait 650
+tooltipcheck Telegram
+snap tooltip-telegram
+headerlong
+resize 900 520
+wait 400
+headercheck
+snap header-small-long-account
+act Логи
+wait 600
+logfixture
+wait 400
+snap console-narrow
+logburst 20000
+waitfor ~burst complete
+logcheck
+snap console-tail
+act Автопрокрутка
+logscroll paused
+logscroll save
+scroll ~burst complete 500
+wait 300
+logscroll moved
+snap console-scroll
+act Закрыть логи
+page all
+wait 400
+page programs
+wait 400
+page settings
+wait 400
+snap settings
+page home
+expect Made by dekixh
+nojobs

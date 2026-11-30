@@ -1,0 +1,86 @@
+# Новая аватарка и композиция на главной: экран входа, шапка, вступление покадрово,
+# отклик на курсор, уход с главной и возврат (вступление заново), частота кадров и память.
+#   powershell -File tools\demo\snap.ps1 -Script tools\demo\avatar-flow.txt
+# Нужны: cargo build -p eh-server; cargo build -p eh-app --features ui-script
+
+timeout 20000
+note --- экран входа и шапка со старой аватаркой не должны встречаться
+waitfor Главная
+click Войти
+wait 900
+snap 800-auth
+key Escape
+wait 600
+login Тестер
+waitfor ~Тестер
+wait 3500
+snap 801-home-rest
+
+note --- вступление: уходим с главной и возвращаемся
+page all
+wait 900
+page home
+snap 810-intro-a
+wait 90
+snap 811-intro-b
+wait 90
+snap 812-intro-c
+wait 90
+snap 813-intro-d
+wait 120
+snap 814-intro-e
+wait 160
+snap 815-intro-f
+wait 220
+snap 816-intro-g
+wait 400
+snap 817-intro-h
+wait 1500
+snap 818-after-intro
+
+note --- курсор: правый верх, левый низ, уход курсора
+hoverat Эмблема Editor Helper 0.92 0.08
+wait 1300
+snap 820-cursor-tr
+hoverat Эмблема Editor Helper 0.08 0.92
+wait 1300
+snap 821-cursor-bl
+hoverat Ваша творческая вселенная. 0.5 0.5
+wait 1400
+snap 822-cursor-away
+
+note --- покой: живые слои меняются со временем
+snap 830-idle-0
+wait 700
+snap 831-idle-1
+wait 700
+snap 832-idle-2
+wait 700
+snap 833-idle-3
+
+note --- нагрузка: покой на главной, курсор по эмблеме, другая вкладка
+mem главная
+fps start
+wait 3000
+fps stop главная-покой
+fps start
+hoverat Эмблема Editor Helper 0.2 0.3
+wait 120
+hoverat Эмблема Editor Helper 0.8 0.4
+wait 120
+hoverat Эмблема Editor Helper 0.5 0.8
+wait 120
+hoverat Эмблема Editor Helper 0.3 0.6
+wait 120
+hoverat Эмблема Editor Helper 0.7 0.2
+wait 1500
+fps stop главная-курсор
+page all
+wait 1200
+fps start
+wait 3000
+fps stop каталог-покой
+mem каталог
+page home
+wait 2500
+mem главная-снова

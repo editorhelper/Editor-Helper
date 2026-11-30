@@ -1,0 +1,32 @@
+note быстрое переключение разделов подряд
+page scripts
+waitfor Batch Rename
+wait 1000
+fps start
+click Плагины
+click Программы
+click Всё
+click Скрипты
+click Главная
+click Скрипты
+wait 900
+fps stop быстрые-переключения
+snap 120-after-rapid
+note прокрутка колесом
+click Всё
+waitfor Demo Studio
+wait 900
+frames scroll 10 25 | wheel Demo Studio -240
+wait 500
+note уведомление
+login Тестер
+waitfor ~Тестер
+click Скрипты
+waitfor Batch Rename
+click Batch Rename
+waitfor Назад в каталог
+notoasts
+wait 500
+frames toast 10 40 | clickc Сохранить
+wait 3600
+frames toastgone 8 50

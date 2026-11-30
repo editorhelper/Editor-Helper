@@ -1,0 +1,146 @@
+# Установка и удаление на изолированном стенде: тестовая программа AutoFix (две версии,
+# настоящая запись HKCU «EH-Demo-AutoFix-*» и свой деинсталлятор) и плагин Glow Lite в
+# подменённом After Effects. Настоящие программы и папки Adobe не затрагиваются.
+#   powershell -File tools\demo\snap.ps1 -DemoInstaller -FakeEditors "After Effects=2024" -Script tools\demo\uninstall-flow.txt
+# Нужны: cargo build -p eh-server; cargo build -p eh-app --features ui-script;
+#        cargo build --release -p eh-demo-installer
+
+stoponfail
+timeout 20000
+note --- вход; «Установлено» пусто
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+click Установлено
+waitfor Пока ничего не установлено
+snap 600-installed-empty
+
+note --- установка AutoFix 1.0 (сборка TestBuilder) со страницы программы
+page programs
+wait 900
+type Поиск по названию | AutoFix
+waitfor AutoFix
+clickat AutoFix 0.5 0.2
+waitfor Назад в каталог
+click ~RePack by TestBuilder
+wait 400
+click Установить
+waitfor Запустить установщик?
+click Запустить
+waitfor ~Установлена версия 1.0
+wait 700
+snap 601-installed-1
+
+note --- «Удалить» рядом с «Переустановить»; отказ ничего не меняет
+expect Переустановить
+click Удалить
+waitfor Удалить «AutoFix 1.0»?
+expect ~собственным деинсталлятором
+snap 602-confirm
+click Отмена
+gone Удалить «AutoFix 1.0»?
+wait 500
+expect ~Установлена версия 1.0
+idle
+
+note --- деинсталлятор «нажал Отмена»: закрылся, программа осталась — честная ошибка
+setenv EH_DEMO_UNINSTALL cancel
+wait 700
+click Удалить
+waitfor Удалить «AutoFix 1.0»?
+click Удалить
+waitfor ~Работает деинсталлятор
+snap 603-uninstalling
+timeout 60000
+waitfor ~всё ещё установлена
+wait 700
+snap 604-uninstall-refused
+expect Переустановить
+setenv EH_DEMO_UNINSTALL
+wait 700
+
+note --- настоящее удаление: деинсталлятор, повторная проверка, только потом «Удалено»
+click Удалить
+waitfor Удалить «AutoFix 1.0»?
+click Удалить
+waitfor ~Удалено с компьютера
+wait 700
+gone Переустановить
+wait 700
+snap 605-removed
+timeout 20000
+
+note --- две версии сразу: 1.0 и 2.0
+click Установить
+waitfor Запустить установщик?
+click Запустить
+timeout 60000
+waitfor ~Установлена версия 1.0
+wait 800
+click ~Официальн
+note у 2.0 кнопка «Обновить»: на компьютере уже стоит 1.0 той же программы
+waitfor ~На компьютере установлена версия 1.0
+click Обновить
+waitfor Запустить установщик?
+click Запустить
+waitfor ~Установлена версия 2.0
+wait 700
+timeout 20000
+
+note --- деинсталлятор 2.0 пропал: «Автоматическое удаление недоступно», ничего не запускается
+demorm AutoFix 2.0/uninstall.exe
+click Удалить
+waitfor Автоматическое удаление недоступно
+expect ~Деинсталлятор не найден
+snap 606-unavailable
+click Закрыть
+gone Автоматическое удаление недоступно
+wait 700
+idle
+
+note --- «Установлено»: обе версии без перезапуска; поиск
+click Установлено
+waitfor Установлено: 2
+expect ~RePack by TestBuilder
+snap 607-installed-two
+type Поиск среди установленных | glow
+waitfor Ничего не найдено
+type Поиск среди установленных | auto
+waitfor Найдено: 2 из 2
+type Поиск среди установленных |
+waitfor Установлено: 2
+
+note --- удаление из списка «Установлено»: строка 1.0 уходит, 2.0 остаётся
+clickin ~RePack by TestBuilder | Удалить
+waitfor Удалить «AutoFix 1.0»?
+click Удалить
+timeout 60000
+waitfor ~Работает деинсталлятор
+snap 608-row-uninstalling
+waitfor Установлено: 1
+wait 500
+snap 609-after-remove
+absent ~RePack by TestBuilder
+timeout 20000
+
+note --- плагин в подменённый After Effects 2024 и его удаление
+page plugins
+wait 900
+type Поиск по названию | Glow Lite
+waitfor Glow Lite
+clickat Glow Lite 0.5 0.2
+waitfor Назад в каталог
+click Установить
+waitfor ~Установлено
+snap 610-plugin-installed
+click Удалить
+waitfor Удалить «Glow Lite»?
+expect ~Другие файлы, проекты и настройки не затрагиваются
+snap 611-plugin-confirm
+click Удалить
+waitfor ~Удалено с компьютера
+wait 700
+snap 612-plugin-removed
+click Установлено
+waitfor Установлено: 1
+snap 613-installed-final

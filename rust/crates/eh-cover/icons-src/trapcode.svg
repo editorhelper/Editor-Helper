@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+  <!-- Спираль частиц из яркого ядра: частицы, 3D-формы и световые эффекты -->
+  <defs><radialGradient id="core"><stop offset="0" stop-color="#fff"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.65"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+  <circle cx="256" cy="256" r="118" fill="url(#core)"/>
+  <circle cx="256" cy="256" r="40" fill="#fff"/>
+  <g fill="#fff" id="arm">
+    <circle cx="312" cy="218" r="13"/><circle cx="350" cy="200" r="14" opacity="0.96"/><circle cx="392" cy="198" r="15" opacity="0.92"/><circle cx="432" cy="214" r="16" opacity="0.86"/><circle cx="464" cy="244" r="17" opacity="0.8"/><circle cx="484" cy="284" r="17" opacity="0.72"/><circle cx="490" cy="330" r="16" opacity="0.62"/><circle cx="480" cy="374" r="15" opacity="0.5"/><circle cx="458" cy="414" r="13" opacity="0.38"/><circle cx="426" cy="446" r="11" opacity="0.28"/>
+  </g>
+  <use xlink:href="#arm" transform="rotate(120 256 256)"/>
+  <use xlink:href="#arm" transform="rotate(240 256 256)"/>
+</svg>

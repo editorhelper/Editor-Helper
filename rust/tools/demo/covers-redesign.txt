@@ -1,0 +1,43 @@
+note новые обложки на боевом каталоге (гость, только чтение): иконки, слои, наведение, страница программы
+page plugins
+waitfor Red Giant
+wait 4000
+snap 400-plugins-rest
+frames rg-enter 10 50 | hoverat Red Giant 0.5 0.2
+frames rg-left 6 60 | hoverat Red Giant 0.06 0.12
+frames rg-right 6 60 | hoverat Red Giant 0.94 0.12
+frames rg-leave 8 60 | leave
+type Поиск по названию | Element 3D
+waitfor Element 3D
+wait 2500
+frames e3d-enter 10 50 | hoverat Element 3D 0.5 0.2
+frames e3d-leave 6 60 | leave
+wait 800
+note страница программы с перелётом обложки
+type Поиск по названию | Unmult
+waitfor Unmult
+wait 2500
+frames open-unmult 30 40 | clickat Unmult 0.5 0.2
+wait 1500
+snap 401-detail-unmult
+frames back 12 40 | clickc Назад в каталог
+wait 1200
+type Поиск по названию | 
+page scripts
+waitfor uwu2x
+wait 3000
+snap 402-scripts
+frames uwu-enter 8 60 | hoverat uwu2x 0.5 0.2
+frames uwu-leave 6 60 | leave
+page programs
+waitfor Maxon App
+wait 3000
+snap 403-programs
+type Поиск по названию | After Effects
+waitfor Adobe After Effects
+wait 2500
+snap 404-ae-original
+frames ae-hover 6 60 | hoverat Adobe After Effects 0.5 0.2
+frames ae-leave 4 60 | leave
+nojobs
+note готово

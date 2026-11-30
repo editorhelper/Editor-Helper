@@ -1,0 +1,27 @@
+note владелец: импорт постов и поля версии (сборка, автор, способ установки)
+login Хозяин
+waitfor Админ-панель
+click Админ-панель
+waitfor Demo Studio
+click Импорт из Telegram
+waitfor Импорт постов из канала
+snap 20-import-open
+click Импортировать
+waitfor ~Вставьте ссылки
+type Ссылки на посты | https://t.me/c/1/2
+click Импортировать
+waitfor ~ошибок: 1
+expect ~Чтение постов Telegram не настроено
+snap 21-import-result
+click Импорт из Telegram
+gone Импорт постов из канала
+click Новая карточка
+waitfor Создать карточку
+scroll Название * -900
+click Добавить версию
+waitfor Автор сборки
+scroll Ссылка на пост * -400
+expect Проверено — показывать версию в каталоге
+expect Способ установки
+snap 22-editor-version
+note готово

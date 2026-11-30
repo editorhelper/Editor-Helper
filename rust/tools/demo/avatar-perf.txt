@@ -1,0 +1,126 @@
+# Нагрузка и память композиции аватарки (release): покой на главной, курсор, каталог для
+# сравнения, восемь уходов с главной и возвратов (утечки), кадры вступления для видео.
+#   powershell -File tools\demo\snap.ps1 -Release -Script tools\demo\avatar-perf.txt
+
+timeout 20000
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+wait 3000
+mem старт
+fps start
+wait 4000
+fps stop главная-покой-без-фокуса
+note --- дальше окно считается активным (как у пользователя, который на него смотрит)
+active on
+wait 500
+fps start
+wait 4000
+fps stop главная-покой-активно
+fps start
+hoverat Эмблема Editor Helper 0.2 0.3
+wait 150
+hoverat Эмблема Editor Helper 0.8 0.4
+wait 150
+hoverat Эмблема Editor Helper 0.5 0.85
+wait 150
+hoverat Эмблема Editor Helper 0.15 0.7
+wait 150
+hoverat Эмблема Editor Helper 0.85 0.15
+wait 2000
+fps stop главная-курсор
+hoverat Ваша творческая вселенная. 0.5 0.5
+page all
+wait 1500
+fps start
+wait 4000
+fps stop каталог-покой
+
+note --- восемь циклов «каталог ⇄ главная»: память не должна расти
+page home
+wait 1200
+page all
+wait 800
+page home
+wait 1200
+page all
+wait 800
+page home
+wait 1200
+page all
+wait 800
+page home
+wait 1200
+page all
+wait 800
+mem после-4-циклов
+page home
+wait 1200
+page all
+wait 800
+page home
+wait 1200
+page all
+wait 800
+page home
+wait 1200
+page all
+wait 800
+page home
+wait 1200
+page all
+wait 800
+mem после-8-циклов
+
+note --- кадры для видео: вступление и покой
+page home
+snap v000
+snap v001
+snap v002
+snap v003
+snap v004
+snap v005
+snap v006
+snap v007
+snap v008
+snap v009
+snap v010
+snap v011
+snap v012
+snap v013
+snap v014
+snap v015
+snap v016
+snap v017
+snap v018
+snap v019
+snap v020
+snap v021
+snap v022
+snap v023
+snap v024
+snap v025
+snap v026
+snap v027
+snap v028
+snap v029
+snap v030
+snap v031
+snap v032
+snap v033
+snap v034
+snap v035
+snap v036
+snap v037
+snap v038
+snap v039
+snap v040
+snap v041
+snap v042
+snap v043
+snap v044
+snap v045
+snap v046
+snap v047
+snap v048
+snap v049

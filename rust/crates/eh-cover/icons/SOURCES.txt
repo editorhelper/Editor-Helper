@@ -1,0 +1,26 @@
+﻿Иконки программ для обложек каталога (товарные знаки принадлежат их владельцам).
+Происхождение каждой — также в коде (eh_cover::ICON_ORIGINS) и в сведениях обложки на сервере.
+
+Официальные знаки:
+- after-effects.png — ресурсы установленного AfterFX.exe (After Effects 2022).
+- photoshop, premiere-pro, illustrator, audition, indesign — Wikimedia Commons, «Adobe … CC icon.svg».
+- media-encoder.png — Wikimedia Commons, «Adobe Media Encoder Icon.svg» (отрисован resvg 0.50).
+- topaz-video-ai, topaz-photo-ai, topaz-video-enhance-ai — ресурсы установщиков из канала (6.2.0, 4.0.4, 2.6.4), прочитаны без запуска.
+- handbrake.png, flowframes.png — ресурсы установленных HandBrake.exe и Flowframes.exe.
+- red-giant.png, universe.png, maxon.png — Maxon, страница бренда (maxon.net/en/about-maxon/branding),
+  архивы Red_Giant_202512, Universe_202512, Maxon_Mark_202512: знаки «Mark NoBadge / Mark Primary», переведены в белый силуэт.
+- rsmb.png — знак RE:Vision Effects (revisionfx.com/icon-192.png): у ReelSmart Motion Blur отдельного значка нет.
+- sapphire.png — ресурсы установщика Boris FX Sapphire AE 2025 (пост 71), прочитаны без запуска.
+- flow.png — логотип из пакета Flow 1.4.2 (panel/files/logo.svg), белый силуэт.
+- uwu2x.png — знак из расширения uwu2x Pro 8.7 (client/uwu2x.png, 128 px), увеличен с заточкой края.
+
+Нарисованы для каталога (официального знака нет или он доступен только мелким растром),
+исходники — ../icons-src/*.svg, перевод в белый с прозрачностью:
+- element-3d.png — куб на орбите (3D-объекты в композиции).
+- fx-console.png — строка поиска эффекта и список (официальная картинка FX Console только 128 px).
+- fast-layers.png — стопка слоёв и линии скорости.
+- unmult.png — свечение на шахматке прозрачности.
+- trapcode-suite.png — спираль частиц.
+- deep-glow.png — звезда света с ореолом.
+- shadow-studio.png — объект с длинной тенью и источник света.
+- x264vfw.png — кадр плёнки и поток (логотип x264 есть только мелким растром).

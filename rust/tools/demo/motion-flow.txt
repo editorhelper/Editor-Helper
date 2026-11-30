@@ -1,0 +1,23 @@
+note базовая линия анимаций
+page all
+waitfor Batch Rename
+wait 1500
+fps start
+wait 3000
+fps stop покой-каталог
+wait 300
+fps start
+frames tab 12 30 | clickc Скрипты
+fps stop переход-вкладки
+wait 800
+fps start
+frames hover 10 30 | hover Batch Rename
+fps stop наведение-на-карточку
+wait 500
+fps start
+frames open 14 30 | clickc Batch Rename
+fps stop открытие-страницы
+wait 1200
+fps start
+frames back 12 30 | clickc Назад в каталог
+fps stop возврат-в-каталог

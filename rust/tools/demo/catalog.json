@@ -1,0 +1,303 @@
+﻿{
+    "Version":  "1.0",
+    "LastUpdated":  "2026-11-17T17:05:11.7408004Z",
+    "Resources":  [
+                      {
+                          "Id":  "demo-studio",
+                          "Slug":  "demo-studio",
+                          "Title":  "Demo Studio",
+                          "Description":  "Программа-образец с тремя версиями: установка из постов Telegram, выбор версии, проверка установки.",
+                          "Type":  "Program",
+                          "Application":  "After Effects",
+                          "Category":  "Demo",
+                          "Version":  "2025",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  2097152,
+                          "InstallationType":  "Installer",
+                          "PublishedAt":  "2026-11-16T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-16T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     },
+                          "LongDescription":  "Многотомный RAR, установщик внутри архива, определение установленной версии по «Установленным приложениям».",
+                          "Banner":  {
+                                         "Kind":  "local",
+                                         "LocalPath":  "uploads/demo-studio.png",
+                                         "FileName":  "demo-studio.png",
+                                         "SizeBytes":  1
+                                     },
+                          "ExtraPackages":  [
+                                                {
+                                                    "Id":  "pkg-2024",
+                                                    "Version":  "2024",
+                                                    "PostUrl":  "https://t.me/c/1234567890/102",
+                                                    "Mode":  "rar",
+                                                    "InstallerPath":  "Setup/setup.exe",
+                                                    "Detection":  {
+                                                                      "UninstallName":  "Demo Studio 2024"
+                                                                  },
+                                                    "Files":  [
+                                                                  {
+                                                                      "Name":  "DemoStudio2024.rar",
+                                                                      "SizeBytes":  1932735283,
+                                                                      "MessageId":  102,
+                                                                      "DocumentId":  1
+                                                                  }
+                                                              ]
+                                                },
+                                                {
+                                                    "Id":  "pkg-2021",
+                                                    "Version":  "2021",
+                                                    "PostUrl":  "https://t.me/c/1234567890/103",
+                                                    "Mode":  "exe",
+                                                    "InstallerPath":  null,
+                                                    "Detection":  {
+                                                                      "UninstallName":  "Demo Studio 2021"
+                                                                  },
+                                                    "Files":  [
+                                                                  {
+                                                                      "Name":  "DemoStudio2021.exe",
+                                                                      "SizeBytes":  1288490188,
+                                                                      "MessageId":  103,
+                                                                      "DocumentId":  1
+                                                                  }
+                                                              ]
+                                                }
+                                            ],
+                          "Package":  {
+                                          "Id":  "pkg-2025",
+                                          "Version":  "2025",
+                                          "PostUrl":  "https://t.me/c/1234567890/101",
+                                          "Mode":  "rar",
+                                          "InstallerPath":  "Setup/setup.exe",
+                                          "Detection":  {
+                                                            "UninstallName":  "Demo Studio 2025"
+                                                        },
+                                          "Files":  [
+                                                        {
+                                                            "Name":  "DemoStudio2025.part1.rar",
+                                                            "SizeBytes":  2147483648,
+                                                            "MessageId":  101,
+                                                            "DocumentId":  1
+                                                        },
+                                                        {
+                                                            "Name":  "DemoStudio2025.part2.rar",
+                                                            "SizeBytes":  1073741824,
+                                                            "MessageId":  101,
+                                                            "DocumentId":  1
+                                                        }
+                                                    ]
+                                      }
+                      },
+                      {
+                          "Id":  "motion-blur-kit",
+                          "Slug":  "motion-blur-kit",
+                          "Title":  "Motion Blur Kit",
+                          "Description":  "Плавное размытие движения для титров и слоёв без рендера пресетов.",
+                          "Type":  "Plugin",
+                          "Application":  "After Effects",
+                          "Category":  "Demo",
+                          "Version":  "2.1",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  3145728,
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-15T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-15T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     }
+                      },
+                      {
+                          "Id":  "auto-backup",
+                          "Slug":  "auto-backup",
+                          "Title":  "Auto Backup",
+                          "Description":  "Сохраняет копию проекта каждые 5 минут в отдельную папку.",
+                          "Type":  "Script",
+                          "Application":  "After Effects",
+                          "Category":  "Demo",
+                          "Version":  "1.4",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  4194304,
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-14T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-14T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     }
+                      },
+                      {
+                          "Id":  "color-grade-luts",
+                          "Slug":  "color-grade-luts",
+                          "Title":  "Cinematic LUTs",
+                          "Description":  "Сорок LUT-таблиц для кинематографичной цветокоррекции.",
+                          "Type":  "Preset",
+                          "Application":  "Premiere Pro",
+                          "Category":  "Demo",
+                          "Version":  "3.0",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  5242880,
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-13T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-13T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     }
+                      },
+                      {
+                          "Id":  "text-animator",
+                          "Slug":  "text-animator",
+                          "Title":  "Text Animator",
+                          "Description":  "Анимация текста по буквам и словам одной кнопкой.",
+                          "Type":  "Script",
+                          "Application":  "After Effects",
+                          "Category":  "Demo",
+                          "Version":  "1.0",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  6291456,
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-12T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-12T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     }
+                      },
+                      {
+                          "Id":  "glow-pro",
+                          "Slug":  "glow-pro",
+                          "Title":  "Glow Pro",
+                          "Description":  "Мягкое свечение с настройкой порога и цвета.",
+                          "Type":  "Plugin",
+                          "Application":  "After Effects",
+                          "Category":  "Demo",
+                          "Version":  "1.2",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  7340032,
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-11T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-11T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     }
+                      },
+                      {
+                          "Id":  "batch-rename",
+                          "Slug":  "batch-rename",
+                          "Title":  "Batch Rename",
+                          "Description":  "Переименование слоёв по шаблону.",
+                          "Type":  "Script",
+                          "Application":  "Photoshop",
+                          "Category":  "Demo",
+                          "Version":  "0.9",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  262144,
+                          "FileName":  "batch-rename.jsx",
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-10T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-10T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local",
+                                         "LocalPath":  "uploads/batch-rename.jsx",
+                                         "FileName":  "batch-rename.jsx",
+                                         "SizeBytes":  262144
+                                     }
+                      },
+                      {
+                          "Id":  "film-grain",
+                          "Slug":  "film-grain",
+                          "Title":  "Film Grain",
+                          "Description":  "Зерно плёнки с реальными сканами.",
+                          "Type":  "Plugin",
+                          "Application":  "Premiere Pro",
+                          "Category":  "Demo",
+                          "Version":  "4.2",
+                          "Author":  "Editor Helper",
+                          "Tags":  [
+                                       "demo"
+                                   ],
+                          "SupportedVersions":  [
+                                                    "2024",
+                                                    "2025"
+                                                ],
+                          "FileSize":  9437184,
+                          "InstallationType":  "Manual",
+                          "PublishedAt":  "2026-11-09T17:05:11.7408004Z",
+                          "UpdatedAt":  "2026-11-09T17:05:11.7408004Z",
+                          "IsFeatured":  false,
+                          "IsFree":  true,
+                          "Status":  "published",
+                          "Source":  {
+                                         "Kind":  "local"
+                                     }
+                      }
+                  ]
+}

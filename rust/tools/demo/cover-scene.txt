@@ -1,0 +1,54 @@
+note сцена обложки: каталог в покое, наведение, параллакс, быстрый переход, страница программы
+page programs
+waitfor Adobe Photoshop
+wait 4000
+snap 300-catalog-rest
+fps start
+frames h-enter 14 40 | hoverat Adobe Photoshop 0.5 0.2
+fps stop наведение-вход
+wait 700
+frames h-left 8 60 | hoverat Adobe Photoshop 0.06 0.12
+frames h-right 8 60 | hoverat Adobe Photoshop 0.94 0.12
+frames h-low 6 60 | hoverat Adobe Photoshop 0.5 0.42
+fps start
+hoverat Adobe Photoshop 0.5 0.2
+wait 3000
+fps stop наведение-3с
+note быстрый переход между карточками
+hoverat HandBrake 0.5 0.2
+wait 60
+hoverat Topaz Photo AI 0.5 0.2
+wait 60
+hoverat Topaz Video AI 0.5 0.2
+wait 60
+frames fast 12 50 | hoverat Flowframes 0.5 0.2
+frames leave 12 50 | leave
+wait 1200
+snap 301-catalog-after-leave
+note страница программы с перелётом обложки
+fps start
+frames open 36 40 | clickat Adobe Photoshop 0.5 0.2
+fps stop открытие-с-перелётом
+wait 1500
+fps start
+wait 3000
+fps stop страница-спокойная-жизнь
+frames ambient 8 250
+snap 302-detail
+frames back 14 40 | clickc Назад в каталог
+wait 1500
+note страница программы без перелёта: сцена собирается с нуля
+type Поиск по названию | After Effects
+waitfor Adobe After Effects
+wait 1500
+snap 303-search-ae
+frames ae-hover 10 50 | hoverat Adobe After Effects 0.5 0.2
+frames ae-leave 8 60 | leave
+fps start
+frames build 34 40 | act Adobe After Effects
+fps stop открытие-сборка
+wait 1500
+snap 304-detail-ae
+frames back2 10 40 | clickc Назад в каталог
+wait 1200
+nojobs

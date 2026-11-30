@@ -1,0 +1,267 @@
+{
+  "set": "editorhelper_icons_by_editor_helpers_bot",
+  "title": "Editor Helper · Motion",
+  "format": "animated",
+  "count": 33,
+  "icons": {
+    "logo": {
+      "id": "5197587972135894489",
+      "emoji": "🧩"
+    },
+    "download": {
+      "id": "5199733445739198934",
+      "emoji": "⬇️"
+    },
+    "install": {
+      "id": "5199540880880481895",
+      "emoji": "📦"
+    },
+    "update": {
+      "id": "5197456971338395714",
+      "emoji": "🔄"
+    },
+    "settings": {
+      "id": "5199448878386034814",
+      "emoji": "⚙️"
+    },
+    "support": {
+      "id": "5197312879480582591",
+      "emoji": "🎧"
+    },
+    "success": {
+      "id": "5199942443142788196",
+      "emoji": "✅"
+    },
+    "error": {
+      "id": "5199612284711776073",
+      "emoji": "❌"
+    },
+    "warning": {
+      "id": "5199788515809865809",
+      "emoji": "⚠️"
+    },
+    "security": {
+      "id": "5197714665081190833",
+      "emoji": "🛡"
+    },
+    "user": {
+      "id": "5197497249541697297",
+      "emoji": "👤"
+    },
+    "info": {
+      "id": "5197255004796268372",
+      "emoji": "ℹ️"
+    },
+    "loading": {
+      "id": "5197436638963217744",
+      "emoji": "⏳"
+    },
+    "back": {
+      "id": "5199954756814024119",
+      "emoji": "⬅️"
+    },
+    "message": {
+      "id": "5197674550086647718",
+      "emoji": "💬"
+    },
+    "ticket": {
+      "id": "5199657858609752139",
+      "emoji": "🎫"
+    },
+    "inbox": {
+      "id": "5197210225467239797",
+      "emoji": "📥"
+    },
+    "faq": {
+      "id": "5199474772743861250",
+      "emoji": "❓"
+    },
+    "devices": {
+      "id": "5199897148417685155",
+      "emoji": "💻"
+    },
+    "key": {
+      "id": "5199574007963234588",
+      "emoji": "🔑"
+    },
+    "clock": {
+      "id": "5199844633852553333",
+      "emoji": "🕒"
+    },
+    "note": {
+      "id": "5199423207366506911",
+      "emoji": "📝"
+    },
+    "users": {
+      "id": "5199784813548058844",
+      "emoji": "👥"
+    },
+    "close": {
+      "id": "5199483933909104131",
+      "emoji": "✖️"
+    },
+    "send": {
+      "id": "5199774376777530902",
+      "emoji": "📨"
+    },
+    "sparkles": {
+      "id": "5199659031135826604",
+      "emoji": "✨"
+    },
+    "search": {
+      "id": "5199441439502675001",
+      "emoji": "🔍"
+    },
+    "list": {
+      "id": "5199820852618639139",
+      "emoji": "📋"
+    },
+    "paperclip": {
+      "id": "5199440936991501524",
+      "emoji": "📎"
+    },
+    "plugin": {
+      "id": "5199636856219677130",
+      "emoji": "🧱"
+    },
+    "bug": {
+      "id": "5199877872604456841",
+      "emoji": "🐞"
+    },
+    "ban": {
+      "id": "5199861023447761497",
+      "emoji": "🚫"
+    },
+    "lock": {
+      "id": "5199752773092030098",
+      "emoji": "🔒"
+    },
+    "new_ticket": {
+      "id": "5197674550086647718",
+      "emoji": "💬"
+    },
+    "my_tickets": {
+      "id": "5197210225467239797",
+      "emoji": "📥"
+    },
+    "auth": {
+      "id": "5199574007963234588",
+      "emoji": "🔑"
+    },
+    "subscription": {
+      "id": "5197714665081190833",
+      "emoji": "🛡"
+    },
+    "staff": {
+      "id": "5197312879480582591",
+      "emoji": "🎧"
+    },
+    "reopen": {
+      "id": "5197456971338395714",
+      "emoji": "🔄"
+    },
+    "refresh": {
+      "id": "5197456971338395714",
+      "emoji": "🔄"
+    },
+    "reply": {
+      "id": "5199774376777530902",
+      "emoji": "📨"
+    },
+    "mail": {
+      "id": "5199774376777530902",
+      "emoji": "📨"
+    },
+    "take": {
+      "id": "5197497249541697297",
+      "emoji": "👤"
+    },
+    "transfer": {
+      "id": "5199784813548058844",
+      "emoji": "👥"
+    },
+    "status": {
+      "id": "5199820852618639139",
+      "emoji": "📋"
+    },
+    "audit": {
+      "id": "5199820852618639139",
+      "emoji": "📋"
+    },
+    "menu": {
+      "id": "5197587972135894489",
+      "emoji": "🧩"
+    },
+    "attachment": {
+      "id": "5199440936991501524",
+      "emoji": "📎"
+    },
+    "other": {
+      "id": "5197674550086647718",
+      "emoji": "💬"
+    },
+    "cancel": {
+      "id": "5199483933909104131",
+      "emoji": "✖️"
+    },
+    "done": {
+      "id": "5199942443142788196",
+      "emoji": "✅"
+    }
+  },
+  "aliases": {
+    "new_ticket": "message",
+    "my_tickets": "inbox",
+    "auth": "key",
+    "subscription": "security",
+    "staff": "support",
+    "reopen": "update",
+    "refresh": "update",
+    "reply": "send",
+    "mail": "send",
+    "take": "user",
+    "transfer": "users",
+    "status": "list",
+    "audit": "list",
+    "menu": "logo",
+    "attachment": "paperclip",
+    "other": "message",
+    "cancel": "close",
+    "done": "success"
+  },
+  "hashes": {
+    "logo": "f0bbaabe570b5e235cc5787dcce32e732334225c6b90a670b55ef32f869cd86c",
+    "download": "43217b069037ea14966f371aa257860b8642c11d2ab1922367155785d583fe12",
+    "install": "cace760530f081140fba75a6a2849994c0bc30672cf943cc0404fdeacf8d08a0",
+    "update": "6ef3104a84a88093d68c79eba747aa8bd62081f8353224d9fc8fe6676806ac88",
+    "settings": "4d71dd25057e679c3e2f5516138a588658ea9d3da8ab76c79575aec48f4a15c3",
+    "support": "dcf0e8e652d6d602c2d85e8d53015d9ef7db17e46bbbb362f60e8098db5c3526",
+    "success": "b72b8531cc7383876c2374767fc3cc385a4515bc64dc9c601562ea48dc630c7a",
+    "error": "c3fbf07821a5e6fce9207cd1bc42af7186c501ce340222e25e0dedf8805bac96",
+    "warning": "5b8921558e67862ecf14fea09830431d1ffeca72956eb91efa16b2eeb2e65308",
+    "security": "858a85f61ac9698197477063a56a4c90881d308226f5a0fbd6c3dce4be6a0fc5",
+    "user": "dfd2b56f8cb8aa32785e3d2e84a04af205ce26419d281eb474286d7b414aa609",
+    "info": "b78e7d01a89b4de5b9f853a71bb96b53509588af6e3c9228769bd0717b19ea0a",
+    "loading": "21098fbf00d2d9be676acce95f3359dc7e96bf5f14b6e1833cdd299f5c2f5e92",
+    "back": "1ef7589d2051a513b992d5d72a6467cf261e2e73bc264ef3ed955aa7f10b9a9d",
+    "message": "5cc197dd5396139fcaa35fd6d5723f648aad6fbdfe928d311b95214eb036c3b2",
+    "ticket": "33a7a5704c9eac46688bf4df16ca9c810d11cbdda0d22f750ff9468d17daa306",
+    "inbox": "1e31e9e3402e01f1e8650d19558757963eb2c345b002f47600caae646a6c1060",
+    "faq": "c022f546196c7655cf384013804b41cea412bb41b421b65a7e810ba9452ef174",
+    "devices": "009945567ca6d1016091a67ac84f4a52ec4f8a280c9fd4459709df887adbcdaf",
+    "key": "5f9a5c2401a4184f1c48adfe2216f27cafe3988254cdfd7e12ff2bdf2e13228b",
+    "clock": "fd61c49bae014f51ef09f4814b077edc9a1a5be1a3f0a867aa2502df1ebcb4ba",
+    "note": "290c7e900b12b5484e4db2bbb60c84e64752890adb21b73e993f1f338367f3c3",
+    "users": "da2737d688da511aac4bc775ae21dd029b6c1b7270386f5ddc1c406a03754f6e",
+    "close": "bbdc1f0b7f6fdb3de36b2a0cdb09de2924b32217603919ee47f0230fabaaf89a",
+    "send": "26fc19d60948a2124af0af9ec48404142411762cb90f05efbcc150d51bb1ca7a",
+    "sparkles": "e55be14ed64ea6c616d1723ddffbb6d6e0c5183b1fb2d15fae8816b571e05cc9",
+    "search": "2da62bd4cd947b00115fcb52003dab3b5aa1f78703ba3caa8c2df67f93caeba0",
+    "list": "b721602e85d11259aa0577fa29e1b9074e1b3c67d2b3c1e329cbf12b4423e362",
+    "paperclip": "ac66d5f561bbff84d1c26b88af13f43655601010bc438fc4cac2cc9cf4b33d54",
+    "plugin": "627ac508029e35a237b6bb2e686c617bd92a9cb16e4aff047fb8937e624a9ec2",
+    "bug": "6518d99655984341fc04b1fdaa8eca4b66c8eca16a90770b6e721f34a0db1f4b",
+    "ban": "438fa7d81be34774b5adcf0f285f50d733ab5e4d688959b6d3cfb4b6027f7a3f",
+    "lock": "c3b8b94eb5986b1a83f834106aa2e80002468daae37c3f86ce27adce9b2cdd39"
+  }
+}

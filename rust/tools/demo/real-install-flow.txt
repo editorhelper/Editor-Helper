@@ -1,0 +1,26 @@
+# Настоящая установка с боевыми данными через временную копию сервера (dev-вход, туннель на 5090).
+# Мастер установщика проходит scratchpad-скрипт nsis-driver.ps1 (UI Automation, без мыши).
+note настоящая установка: обновление HandBrake 1.10.2 до 1.11.2 через Editor Helper
+timeout 15000
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+page all
+waitfor HandBrake
+clickat HandBrake 0.5 0.25
+waitfor Описание
+waitfor Обновить
+snap 100-before
+click Обновить
+timeout 180000
+waitfor Запустить установщик?
+snap 101-confirm
+click Запустить
+timeout 600000
+waitfor Переустановить
+snap 102-after
+timeout 15000
+click Назад в каталог
+waitfor HandBrake
+wait 800
+snap 103-catalog-after

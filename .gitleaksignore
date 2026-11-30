@@ -1,0 +1,7 @@
+# Заведомо фиктивная заглушка в rust/.env.example (коммит 4845f65, затем убрана):
+# «000000000:replace-with-your-own-bot-token» — не токен. Остальное gitleaks проверяет как обычно.
+4845f65ecc1fc05a0a3a12af6f8695405cbf65f3:rust/.env.example:eh-telegram-bot-token-env:20
+# Тестовая строка (не ключ) в тесте очистки диагностики, заменена в c09886c
+10393a06a1cdfd48252199d6ee7d470766a906be:rust/crates/eh-server/src/api/support.rs:generic-api-key:118
+# SHA-256 of key.tgs, verified against the tracked emoji file; not a credential.
+d20ef122ccf80f94b859cd3634e1401bb17bcf17:rust/tools/telegram-emoji/motion/out/published.json:generic-api-key:252

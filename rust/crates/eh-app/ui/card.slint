@@ -1,0 +1,342 @@
+// Карточка ресурса в сетке каталога: обложка 16:9, метки, название, описание,
+// приложение и версии. Карточка — кнопка «открыть страницу программы»: клик по
+// обложке, названию или пустому месту никогда не запускает скачивание.
+//
+// Быстрые действия (только у ресурсов с установкой из поста): при наведении или фокусе
+// с клавиатуры поверх нижней части обложки появляется полоса с кнопками — «Установить»
+// (несколько версий — меню выбора), для установленного «Переустановить» и «Удалить».
+// Само наведение ничего не скачивает: действие — только по нажатию кнопки, дальше те же
+// окна подтверждения, что и на странице программы. Во время операции полоса видна всегда:
+// этап и тонкая полоса хода. Полоса лежит поверх обложки — раскладка карточки не меняется.
+//
+// Движение:
+//  • появление — волна: карточки проявляются и поднимаются с шагом каскада; при обновлении
+//    результатов поиска — только короткое проявление, без волны и сдвига;
+//  • наведение — глубина без прыжка: карточка поднимается на 2px за 320 мс, вокруг
+//    проявляется мягкий ореол, рамка светлеет, по поверхности идёт свет за курсором,
+//    обложка оживает (приближение, параллакс, блик);
+//  • нажатие — сжатие на 1.5% за 90 мс и возврат пружиной;
+//  • открытие — обложка улетает в шапку страницы программы (перелёт ведёт главное окно).
+// Тень (drop-shadow) здесь не используется: femtovg пересчитывает её размытие на каждом
+// кадре живой обложки — 60–140 мс на кадр. Ореол из полупрозрачных слоёв почти бесплатен.
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { Chip, PrimaryButton, Glyph, Spinner, SlimProgress } from "widgets.slint";
+import { CardData, CardRow } from "types.slint";
+import { AnimatedCover, CoverRequests } from "cover.slint";
+
+// Кнопка быстрого действия: тёмное стекло, тонкая рамка, монохромный значок
+component QuickButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> menu;
+    out property <bool> hovered: t.has-hover;
+    out property <bool> focused: fs.has-focus;
+    callback clicked();
+    height: 28px;
+    border-radius: 8px;
+    border-width: 1px;
+    background: t.pressed ? #FFFFFF26 : t.has-hover ? #FFFFFF1A : #0A0A0AD9;
+    border-color: t.has-hover || fs.has-focus ? #FFFFFF66 : #FFFFFF2E;
+    animate background, border-color { duration: Motion.fast; easing: Motion.standard; }
+    transform-scale: t.pressed ? 0.96 : 1;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    animate transform-scale { duration: t.pressed ? Motion.micro : Motion.emphasized; easing: t.pressed ? Motion.standard : Motion.spring; }
+    accessible-role: button;
+    accessible-label: root.menu ? root.text + " …" : root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: root.menu ? 8px : 11px;
+        spacing: 6px;
+        alignment: center;
+        Glyph { text: root.icon; font-size: 11px; color: #FFFFFF; }
+        Text { text: root.text; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+        if root.menu: Glyph { text: Icons.chevron-down; font-size: 9px; color: #FFFFFFB0; }
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    // Кольцо фокуса с клавиатуры
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 11px;
+        border-width: 1px;
+        border-color: #FFFFFF80;
+        opacity: fs.has-focus ? 1 : 0;
+    }
+}
+
+export component ResourceCard inherits Rectangle {
+    in property <CardData> data;
+    in property <int> index;
+    in property <bool> appear: true;
+    // Обложка этой карточки сейчас летит на страницу программы (или обратно)
+    in property <bool> flying;
+    callback open(string);
+    // Откуда полетит обложка: id и прямоугольник обложки в окне
+    callback origin(string, length, length, length, length);
+    // Быстрое действие: id карточки, install / reinstall / uninstall, точка для меню версий
+    callback quick(string, string, length, length);
+
+    property <bool> shown: false;
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    opacity: root.shown ? 1 : 0;
+    animate opacity {
+        duration: root.appear ? Motion.emphasized : Motion.fast;
+        delay: root.appear && Theme.motion ? min(root.index, 9) * Motion.stagger : 0ms;
+        easing: Motion.standard;
+    }
+
+    accessible-role: button;
+    accessible-label: root.data.title;
+    accessible-description: root.data.description;
+    accessible-action-default => { root.open(root.data.id); }
+
+    min-height: body.min-height;
+    preferred-height: body.preferred-height;
+
+    property <length> rise: !root.appear || root.shown ? 0 : 12px;
+    animate rise { duration: root.appear ? Motion.page : 0ms; delay: root.appear && Theme.motion ? min(root.index, 9) * Motion.stagger : 0ms; easing: Motion.enter; }
+    // Наведение: на саму карточку или на её кнопки (кнопки лежат поверх и забирают наведение)
+    property <bool> quick-hot: root.data.quick != "" && (b1.hovered || b2.hovered || b3.hovered || strip.has-hover);
+    property <bool> quick-focus: root.data.quick != "" && (b1.focused || b2.focused || b3.focused);
+    property <bool> hot: touch.has-hover || root.quick-hot;
+    property <bool> art-wanted: (root.hot || root.quick-focus) && root.data.has-cover && !root.data.art.ready;
+    changed art-wanted => { if root.art-wanted { CoverRequests.request(root.data.id); } }
+    property <bool> down: touch.pressed;
+    // Глубина наведения 0..1: одна величина ведёт ореол, свет и подъём
+    property <float> depth: root.hot ? 1 : 0;
+    animate depth { duration: root.hot ? Motion.emphasized : Motion.base; easing: Motion.standard; }
+
+    // Ореол: несколько скруглённых слоёв всё шире и прозрачнее — мягкий свет вокруг карточки
+    for layer[i] in [{ grow: 2px, alpha: 0.07 }, { grow: 6px, alpha: 0.04 }, { grow: 12px, alpha: 0.022 }, { grow: 20px, alpha: 0.011 }]: Rectangle {
+        x: body.x - layer.grow;
+        y: body.y - layer.grow;
+        width: body.width + 2 * layer.grow;
+        height: body.height + 2 * layer.grow;
+        border-radius: 14px + layer.grow;
+        background: #FFFFFF;
+        opacity: layer.alpha * root.depth;
+        visible: root.depth > 0.01 && !Theme.lite;
+    }
+
+    body := Rectangle {
+        // Подъём при появлении (волна) и при наведении: две независимые величины, чтобы
+        // наведение не наследовало задержку каскада
+        y: root.rise - 2px * root.depth;
+        transform-scale: root.down ? 0.985 : 1;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        animate transform-scale { duration: root.down ? Motion.micro : Motion.emphasized; easing: root.down ? Motion.standard : Motion.spring; }
+        background: root.hot ? Theme.card-surface-hover : Theme.card-surface;
+        border-color: root.hot ? Theme.card-border-hover : Theme.card-border-rest;
+        border-width: 1px;
+        border-radius: 14px;
+        clip: true;
+        animate background, border-color { duration: root.hot ? Motion.fast : Motion.base; easing: Motion.standard; }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.origin(root.data.id, cover.absolute-position.x, cover.absolute-position.y, cover.width, cover.height);
+                root.open(root.data.id);
+            }
+        }
+
+        VerticalLayout {
+            // Обложка целиком (16:9); при наведении на карточку — оживает
+            cover := AnimatedCover {
+                height: self.width * 9 / 16;
+                source: root.data.cover;
+                has-cover: root.data.has-cover;
+                art: root.data.art;
+                active: root.hot;
+                pointer-x: touch.mouse-x;
+                pointer-y: touch.mouse-y;
+                placeholder: root.data.kind.to-uppercase();
+                // Пока обложка в полёте, её место в карточке пусто — она «улетела»
+                opacity: root.flying ? 0 : 1;
+            }
+            VerticalLayout {
+                padding: 18px;
+                spacing: 0;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    padding-bottom: 12px;
+                    Chip { text: root.data.kind; }
+                    if root.data.downloaded: Chip { text: @tr("Downloaded"); bright: true; }
+                    if root.data.installed-badge != "": Chip { text: root.data.installed-badge; bright: true; }
+                    // Ход задачи у карточки с быстрыми действиями виден на полосе обложки
+                    if root.data.activity != "" && root.data.quick == "": Chip { text: root.data.activity; bright: true; }
+                }
+                Text {
+                    text: root.data.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 8px; }
+                Text {
+                    text: root.data.description;
+                    font-size: 12.5px;
+                    color: root.hot ? #BEBEBE : Theme.text-secondary;
+                    animate color { duration: Motion.base; easing: Motion.standard; }
+                    wrap: word-wrap;
+                    overflow: elide;
+                    height: 54px;
+                    vertical-alignment: top;
+                }
+                Rectangle { height: 14px; }
+                HorizontalLayout {
+                    Text {
+                        text: root.data.application;
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.data.footer;
+                        overflow: elide;
+                        font-size: 11.5px;
+                        color: root.hot ? Theme.text-secondary : Theme.text-muted;
+                        animate color { duration: Motion.base; easing: Motion.standard; }
+                    }
+                }
+            }
+        }
+
+        // Свет за курсором: мягкое пятно на поверхности карточки
+        if root.depth > 0.01 && !Theme.lite: Rectangle {
+            width: 420px;
+            height: 420px;
+            x: touch.mouse-x - self.width / 2;
+            y: touch.mouse-y - self.height / 2;
+            background: @radial-gradient(circle, #FFFFFF12 0%, #FFFFFF05 30%, #FFFFFF00 60%);
+            opacity: root.depth;
+        }
+        // Светлая кромка сверху: свет падает на карточку
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF66 50%, #FFFFFF00 100%);
+            opacity: root.depth * 0.8;
+        }
+
+        // Быстрые действия: полоса поверх низа обложки
+        quick-layer := Rectangle {
+            property <bool> busy: root.data.quick == "busy";
+            property <bool> wanted: root.data.quick != "" && (self.busy || root.hot || root.quick-focus);
+            property <float> show: self.wanted ? 1 : 0;
+            animate show { duration: self.wanted ? Motion.base : Motion.fast; easing: Motion.standard; }
+            x: 0;
+            y: cover.height - self.height;
+            width: parent.width;
+            height: 56px;
+            visible: root.data.quick != "";
+            opacity: self.show;
+            // Затемнение снизу: кнопки читаются на любой обложке
+            Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000A8 55%, #000000D8 100%); }
+            // Полоса ловит наведение и клик мимо кнопок (клик — как по карточке)
+            strip := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.origin(root.data.id, cover.absolute-position.x, cover.absolute-position.y, cover.width, cover.height);
+                    root.open(root.data.id);
+                }
+            }
+            // Ход операции
+            if quick-layer.busy: HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-bottom: 14px;
+                spacing: 8px;
+                alignment: start;
+                VerticalLayout { alignment: end; Spinner { size: 11px; stroke: 1.4px; tint: #FFFFFF; } }
+                VerticalLayout {
+                    alignment: end;
+                    Text { text: root.data.quick-status; font-size: 11.5px; font-weight: 600; color: #FFFFFF; overflow: elide; }
+                }
+            }
+            if quick-layer.busy: SlimProgress {
+                x: 14px;
+                y: quick-layer.height - 7px;
+                width: quick-layer.width - 28px;
+                height: 3px;
+                value: root.data.quick-progress;
+                indeterminate: root.data.quick-indeterminate;
+            }
+            // Кнопки — справа внизу, на одной высоте у всех карточек
+            HorizontalLayout {
+                visible: !quick-layer.busy;
+                padding: 12px;
+                padding-top: 16px;
+                spacing: 8px;
+                alignment: end;
+                y: (1 - quick-layer.show) * 6px;
+                b1 := QuickButton {
+                    visible: root.data.quick == "install";
+                    width: root.data.quick == "install" ? self.preferred-width : 0;
+                    icon: Icons.downloads;
+                    text: @tr("Install");
+                    menu: root.data.quick-several;
+                    clicked => { root.quick(root.data.id, "install", self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+                }
+                b2 := QuickButton {
+                    visible: root.data.quick == "installed";
+                    width: root.data.quick == "installed" ? self.preferred-width : 0;
+                    icon: Icons.refresh;
+                    text: @tr("Reinstall");
+                    menu: root.data.quick-several;
+                    clicked => { root.quick(root.data.id, "reinstall", self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+                }
+                b3 := QuickButton {
+                    visible: root.data.quick == "installed";
+                    width: root.data.quick == "installed" ? self.preferred-width : 0;
+                    icon: Icons.delete;
+                    text: @tr("Uninstall");
+                    menu: root.data.quick-several;
+                    clicked => { root.quick(root.data.id, "uninstall", self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+                }
+            }
+        }
+    }
+}
+
+// Сетка карточек в три колонки с зазором 20px
+export component CardGrid inherits VerticalLayout {
+    in property <[CardRow]> rows;
+    in property <bool> appear: true;
+    in property <string> flying-id;
+    callback open(string);
+    callback origin(string, length, length, length, length);
+    callback quick(string, string, length, length);
+    spacing: 20px;
+    for row[r] in root.rows: HorizontalLayout {
+        spacing: 20px;
+        alignment: start;
+        for card[c] in row.cards: ResourceCard {
+            width: (root.width - 40px) / 3;
+            data: card;
+            index: r * 3 + c;
+            appear: root.appear;
+            flying: root.flying-id != "" && root.flying-id == card.id;
+            open(id) => { root.open(id); }
+            origin(id, x, y, w, h) => { root.origin(id, x, y, w, h); }
+            quick(id, a, x, y) => { root.quick(id, a, x, y); }
+        }
+    }
+}

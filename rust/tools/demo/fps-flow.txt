@@ -1,0 +1,37 @@
+note замер частоты без записи кадров
+page scripts
+waitfor Batch Rename
+wait 1500
+fps start
+wait 3000
+fps stop покой
+fps start
+click Плагины
+wait 900
+fps stop вкладка-плагины
+fps start
+click Скрипты
+waitfor Batch Rename
+wait 900
+fps stop вкладка-скрипты
+fps start
+hover Batch Rename
+wait 2000
+fps stop наведение-2с
+fps start
+click Batch Rename
+waitfor Назад в каталог
+wait 1000
+fps stop открытие-страницы
+fps start
+click Назад в каталог
+waitfor Batch Rename
+wait 1000
+fps stop возврат
+click Программы
+waitfor Demo Studio
+wait 1200
+fps start
+hover Demo Studio
+wait 3000
+fps stop наведение-обложка-3с

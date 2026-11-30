@@ -1,0 +1,16 @@
+note каталог тестовой копии: обложки, подписи, страницы программ
+page all
+waitfor Adobe Photoshop
+wait 2500
+snap 60-catalog
+hoverat Topaz Photo AI 0.5 0.3
+wait 1500
+snap 64-hover-photoai
+clickat HandBrake 0.5 0.25
+waitfor Описание
+wait 1300
+snap 62-handbrake
+scroll Описание -500
+wait 600
+snap 63-handbrake-desc
+nojobs

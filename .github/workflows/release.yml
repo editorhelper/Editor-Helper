@@ -1,0 +1,106 @@
+name: Prepare or publish Rust Stable
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact Stable version already set in the Rust Cargo manifests'
+        required: true
+        type: string
+      publish:
+        description: 'Publish only after separate owner approval; false prepares artifacts only'
+        default: false
+        type: boolean
+      confirm_version:
+        description: 'Type the exact version to authorize publication'
+        default: ''
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+  prepare:
+    needs: security
+    runs-on: windows-2025
+    timeout-minutes: 120
+    environment: release-signing
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+          path-type: inherit
+      - name: Rust GNU
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --component clippy
+          rustup default stable-x86_64-pc-windows-gnu
+          "$env:RUNNER_TEMP\msys64\mingw64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Tests
+        run: cargo test --locked -p eh-shared -p eh-server -p eh-client -p eh-setup -p eh-updater -p eh-app -p eh-cover
+      - name: Clippy correctness and suspicious
+        run: cargo clippy --locked -p eh-shared -p eh-server -p eh-client -p eh-setup -p eh-updater -p eh-app -p eh-cover --all-targets -- -D clippy::correctness -D clippy::suspicious
+      - name: Build, package, verify signature and test real installer in TEMP
+        env:
+          EH_RELEASE_VERSION: ${{ inputs.version }}
+          EH_UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: ./tools/releases/prepare-release.ps1 -Channel stable -Version $env:EH_RELEASE_VERSION -OutputDir "$PWD/dist/prepared" -CiChecksPassed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: prepared-stable
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            rust/dist/prepared/EditorHelper-Setup-*.exe
+            rust/dist/prepared/EditorHelper-Setup-*.exe.sha256
+            rust/dist/prepared/EditorHelper-Setup-*.exe.sig
+            rust/dist/prepared/release-manifest.json
+            rust/dist/prepared/installer-test-*/checks.json
+  publish:
+    if: ${{ inputs.publish }}
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 60
+    environment: stable-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: prepared-stable
+          path: prepared
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+          path-type: inherit
+      - name: Verifier
+        shell: pwsh
+        working-directory: rust
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+          $env:PATH = "$env:RUNNER_TEMP\msys64\mingw64\bin;" + $env:PATH
+          cargo build --locked --release -p eh-client --example verify_update
+      - name: Explicitly authorized publication with independent recovery backup
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN }}
+          EH_RELEASE_OWNER_SESSION: ${{ secrets.STABLE_ADMIN_SESSION }}
+          EH_RELEASE_CONFIRM: ${{ inputs.confirm_version }}
+          EH_RECOVERY_REPO: ${{ vars.RECOVERY_REPO }}
+          EH_PUBLIC_API: ${{ vars.EDITORHELPER_PUBLIC_URL }}
+        run: |
+          if (-not $env:GH_TOKEN -or -not $env:EH_RECOVERY_REPO -or -not $env:EH_PUBLIC_API) { throw 'Publication environment is not configured' }
+          ./rust/tools/releases/publish-stable.ps1 -PreparedDir ./prepared -Repository $env:GITHUB_REPOSITORY -RecoveryRepository $env:EH_RECOVERY_REPO -ApiBaseUrl $env:EH_PUBLIC_API -NotesFile ./docs/RELEASE_NOTES.md -Publish -ConfirmVersion $env:EH_RELEASE_CONFIRM

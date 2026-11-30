@@ -1,0 +1,653 @@
+// Главная: компактный герой с эмблемой, быстрый доступ к разделам, обновления и последние действия, новинки
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { PrimaryButton, GlassButton, Glyph, GlassCard, SectionHeader } from "widgets.slint";
+import { CardGrid } from "card.slint";
+import { ErrorState, LoadingState } from "catalog.slint";
+import { CardRow, HomeItem } from "types.slint";
+import { AvaLayers } from "ava-layers.slint";
+
+// Фирменная аватарка на главной: многослойная композиция из слоёв исходника
+// (tools/avatar/build_avatar.py). В покое слои складываются ровно в исходную картинку.
+//
+// Глубина (сдвиг за курсором, доля от `depth`): свечение −0.5 · орбиты 0.2 · диск 0.35 ·
+// кольцо 0.45 · кот 0.8 · звёздочки 1.0 · частицы 1.3. Движение — от общих часов
+// Theme.clock (их ведёт таймер фона: пока окно видно — с частотой фона, свёрнутое или в трее —
+// стоп, и после восстановления движение продолжается с того же кадра).
+// Без анимаций (настройки или «уменьшить движение» в системе) — неподвижная картинка.
+// Облегчённый режим убирает частицы и полосу света.
+export component CosmicComposition inherits Rectangle {
+    in property <length> size: 320px;
+    width: root.size;
+    height: root.size;
+    accessible-role: image;
+    accessible-label: @tr("Editor Helper emblem");
+
+    // ---- время: общие часы и возраст композиции (для вступления)
+    property <duration> t: Theme.motion ? Theme.clock : 0ms;
+    property <duration> born: 0ms;
+    property <bool> armed: false;
+    init => {
+        root.born = Theme.clock;
+        root.armed = true;
+    }
+    property <duration> age: Theme.motion && root.armed ? max(0ms, Theme.clock - root.born) : 100s;
+    // Плавный выход (кубический) отрезка вступления: задержка и длительность в мс
+    pure function ease(delay: float, length: float) -> float {
+        let x = clamp((root.age / 1ms - delay) / length, 0, 1);
+        return 1 - (1 - x) * (1 - x) * (1 - x);
+    }
+    // С пружинкой — для звёздочек
+    pure function pop(delay: float, length: float) -> float {
+        let x = clamp((root.age / 1ms - delay) / length, 0, 1);
+        let c = 1.9;
+        return 1 + (c + 1) * (x - 1) * (x - 1) * (x - 1) + c * (x - 1) * (x - 1);
+    }
+    property <float> in-glow: root.ease(0, 1100);
+    property <float> in-orbits: root.ease(150, 1300);
+    property <float> in-ring: root.ease(80, 900);
+    property <float> in-disc: root.ease(0, 700);
+    property <float> in-subject: root.ease(260, 950);
+    property <float> in-sheen: root.ease(700, 900);
+
+    // ---- дыхание и парение. В облегчённом режиме постоянные мелкие движения стоят:
+    // программный рендерер перерисовывал бы область композиции каждый кадр
+    property <bool> alive: Theme.motion && !Theme.lite;
+    property <float> breath: root.alive ? (1 - cos(root.t / 4.8s * 180deg)) / 2 : 0.5;
+    property <length> float-y: root.alive ? 3.2px * sin(root.t / 6.4s * 360deg) : 0px;
+    property <float> float-turn: root.alive ? sin(root.t / 9.1s * 360deg) : 0;
+
+    // ---- курсор: −1…1, с мягким запаздыванием
+    property <length> depth: root.size * 0.03;
+    property <float> px: Theme.motion && touch.has-hover ? clamp((touch.mouse-x / root.width - 0.5) * 2, -1, 1) : 0;
+    property <float> py: Theme.motion && touch.has-hover ? clamp((touch.mouse-y / root.height - 0.5) * 2, -1, 1) : 0;
+    animate px, py { duration: Theme.motion ? 900ms : 0ms; easing: Motion.standard; }
+
+    // ---- геометрия аватарки: холст слоёв со стороной `box`, кольцо — 0.878 от него
+    property <length> box: root.size * 0.8;
+    property <length> bx: (root.size - root.box) / 2;
+    property <length> by: root.bx;
+    property <bool> layered: Theme.motion && !Theme.lite;
+    // Полоса света раз в ~9 с: доля пути (больше 1 — полосы нет)
+    property <float> sweep: root.layered ? mod(root.t / 1ms, 9000) / 9000 : 2;
+    property <length> ring-d: root.box * 0.878;
+
+    // Орбиты: прежние пунктирные кольца, медленно вращаются навстречу друг другу
+    for ring[i] in [
+        { img: @image-url("img/ring-0.png"), ratio: 1.0, period: 90s, dir: 1 },
+        { img: @image-url("img/ring-1.png"), ratio: 0.9, period: 120s, dir: -1 },
+    ]: Image {
+        source: ring.img;
+        width: root.size * ring.ratio;
+        height: root.size * ring.ratio;
+        x: (root.size - self.width) / 2 + root.px * root.depth * 0.2;
+        y: (root.size - self.height) / 2 + root.py * root.depth * 0.2;
+        opacity: root.in-orbits * (i == 0 ? 0.55 : 0.75);
+        transform-rotation: (root.alive ? ring.dir * (root.t / ring.period) * 360deg : 0deg) + (1 - root.in-orbits) * ring.dir * -40deg;
+        transform-scale: 0.94 + 0.06 * root.in-orbits;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        accessible-role: none;
+    }
+
+    // Свечение за аватаркой: дышит и уходит против курсора — так передний план «ближе»
+    Rectangle {
+        width: root.ring-d * 1.45;
+        height: self.width;
+        x: (root.size - self.width) / 2 - root.px * root.depth * 0.5;
+        y: (root.size - self.height) / 2 - root.py * root.depth * 0.5;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, #FFFFFF2A 0%, #FFFFFF12 38%, #FFFFFF00 70.7%);
+        opacity: root.in-glow * (0.6 + 0.4 * root.breath);
+        transform-scale: (0.7 + 0.3 * root.in-glow) * (0.97 + 0.05 * root.breath);
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+    }
+
+    // Обычный режим: слои по отдельности (глубина, парение, блики, мерцание)
+    if root.layered: Rectangle {
+        width: root.size;
+        height: root.size;
+        // Диск — тёмная сцена внутри кольца
+        disc := Image {
+            source: @image-url("img/ava-disc.png");
+            width: root.box;
+            height: root.box;
+            x: root.bx + root.px * root.depth * 0.35;
+            y: root.by + root.py * root.depth * 0.35;
+            opacity: root.in-disc;
+            transform-scale: 0.9 + 0.1 * root.in-disc;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            accessible-role: none;
+        }
+
+        // Полоса света раз в ~9 с проходит наискосок через диск (в облегчённом режиме нет)
+        if root.sweep < 0.34: Rectangle {
+            property <float> k: root.sweep / 0.34;
+            x: root.bx + root.box * 0.061 + root.px * root.depth * 0.35;
+            y: root.by + root.box * 0.061 + root.py * root.depth * 0.35;
+            width: root.ring-d;
+            height: root.ring-d;
+            border-radius: self.width / 2;
+            clip: true;
+            Rectangle {
+                width: parent.width * 0.42;
+                height: parent.height * 1.6;
+                x: -self.width + (parent.width + self.width * 2) * parent.k - self.width / 2;
+                y: -parent.height * 0.3;
+                transform-rotation: 24deg;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF14 50%, #FFFFFF00 100%);
+                opacity: sin(parent.k * 180deg) * root.in-sheen;
+            }
+        }
+
+        // Кольцо со свечением и бегущий по нему блик
+        Image {
+            source: @image-url("img/ava-ring.png");
+            width: root.box;
+            height: root.box;
+            x: root.bx + root.px * root.depth * 0.45;
+            y: root.by + root.py * root.depth * 0.45;
+            opacity: root.in-ring;
+            transform-scale: (0.86 + 0.14 * root.in-ring) * (1 + 0.006 * root.breath);
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            accessible-role: none;
+        }
+        Image {
+            source: @image-url("img/ava-sheen.png");
+            width: root.box;
+            height: root.box;
+            x: root.bx + root.px * root.depth * 0.45;
+            y: root.by + root.py * root.depth * 0.45;
+            // Вступление: блик пробегает пол-оборота, дальше — медленный оборот за 14 с
+            transform-rotation: (root.alive ? (root.t / 14s) * 360deg : 0deg) - 140deg + (1 - root.in-sheen) * -180deg;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            opacity: root.in-sheen * (Theme.motion ? 0.45 + 0.35 * root.breath : 0);
+            accessible-role: none;
+        }
+
+        // Кот с коробкой: поднимается при вступлении, дальше еле заметно парит
+        Image {
+            source: @image-url("img/ava-subject.png");
+            width: root.box;
+            height: root.box;
+            x: root.bx + root.px * root.depth * 0.8;
+            y: root.by + root.py * root.depth * 0.8 + root.float-y + (1 - root.in-subject) * 14px;
+            opacity: root.in-subject;
+            transform-scale: (0.95 + 0.05 * root.in-subject) * (1 + 0.004 * root.breath);
+            transform-rotation: root.float-turn * 0.6deg + root.px * 0.8deg;
+            transform-origin: { x: self.width / 2, y: self.height * 0.75 };
+            accessible-role: none;
+        }
+
+        // Звёздочки и штрихи: свои фазы мерцания; штрихи «вздрагивают» раз в несколько секунд
+        for spark[i] in AvaLayers.sparks: Image {
+            property <float> appear: root.pop(650 + i * 110, 700);
+            property <float> twinkle: root.alive ? (1 + sin(root.t / (2.6s + i * 0.7s) * 360deg + spark.phase * 1rad)) / 2 : 1;
+            property <float> nudge: root.alive ? max(0, sin(root.t / 5.5s * 360deg + spark.phase * 1rad)) : 0;
+            source: spark.img;
+            width: root.box * spark.s;
+            height: self.width;
+            x: root.bx + root.box * spark.x - self.width / 2 + root.px * root.depth * 1.0;
+            y: root.by + root.box * spark.y - self.height / 2 + root.py * root.depth * 1.0 + root.float-y * 0.6;
+            opacity: clamp(self.appear, 0, 1) * (0.55 + 0.45 * self.twinkle);
+            transform-scale: max(0, self.appear) * (0.9 + 0.14 * self.twinkle);
+            transform-rotation: (i == 1 || i == 2) ? self.nudge * self.nudge * self.nudge * 7deg : 0deg;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            accessible-role: none;
+        }
+
+    }
+
+    // Облегчённый режим (слабая графика, программный рендерер) и «без анимаций»: одна
+    // плоская картинка того же вида вместо семи слоёв. Появление и сдвиг за курсором
+    // — целиком; на программном рендерере слои стоили ~10% ядра сверху
+    if !root.layered: Image {
+        source: @image-url("img/ava-flat.png");
+        width: root.box;
+        height: root.box;
+        x: root.bx + root.px * root.depth * 0.5;
+        y: root.by + root.py * root.depth * 0.5 + (1 - root.in-subject) * 10px;
+        opacity: root.in-disc;
+        transform-scale: 0.92 + 0.08 * root.in-ring;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        accessible-role: none;
+    }
+
+    // Частицы: немного пылинок медленно поднимаются вокруг и гаснут (не в облегчённом режиме)
+    if root.layered: Rectangle {
+        width: root.size;
+        height: root.size;
+        for p[i] in [
+            { a: 0.4, r: 0.47, s: 2.0, period: 11.0, phase: 0.0 },
+            { a: 1.3, r: 0.44, s: 1.6, period: 13.5, phase: 0.31 },
+            { a: 2.2, r: 0.49, s: 2.4, period: 12.2, phase: 0.62 },
+            { a: 3.1, r: 0.45, s: 1.5, period: 14.8, phase: 0.18 },
+            { a: 3.9, r: 0.48, s: 2.0, period: 10.6, phase: 0.77 },
+            { a: 4.8, r: 0.43, s: 1.7, period: 15.4, phase: 0.45 },
+            { a: 5.6, r: 0.47, s: 2.2, period: 12.9, phase: 0.9 },
+        ]: Rectangle {
+            property <float> life: mod(root.t / 1ms / (p.period * 1000) + p.phase, 1);
+            width: p.s * 1px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.accent;
+            x: root.size / 2 + cos(p.a * 1rad) * root.size * p.r - self.width / 2 + root.px * root.depth * 1.3;
+            y: root.size / 2 + sin(p.a * 1rad) * root.size * p.r - self.height / 2 - self.life * 26px + root.py * root.depth * 1.3;
+            opacity: root.in-orbits * sin(self.life * 180deg) * 0.8;
+        }
+    }
+
+    touch := TouchArea { }
+}
+
+
+// ---------------------------------------------------------------- главная
+//
+// Сетка: всё выровнено по левому краю содержимого, отступы кратны 4 (между блоками 32,
+// внутри блока 12–16). Высота элементов управления одна на экран: кнопки героя 36 px,
+// плитки быстрого доступа 64 px, строки панелей 52 px. Ничего не растягивается на
+// полэкрана: плитки и панели делят ширину поровну, а на узком окне панели встают одна
+// под другой и эмблема уменьшается.
+
+// Знак в стеклянной плашке
+component IconBadge inherits Rectangle {
+    in property <string> icon;
+    in property <bool> lit;
+    in property <length> size: 36px;
+    animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+    width: root.size;
+    height: root.size;
+    border-radius: 10px;
+    background: root.lit ? Theme.glass-hover : Theme.glass;
+    border-width: 1px;
+    border-color: root.lit ? Theme.glass-border-bright : Theme.glass-border;
+    Glyph { text: root.icon; font-size: 15px; color: root.lit ? Theme.text-primary : Theme.text-secondary; animate color { duration: Motion.fast; } }
+}
+
+// Пульсирующая заготовка строки текста (пока каталог загружается)
+component SkeletonLine inherits Rectangle {
+    in property <length> w: 64px;
+    width: root.w;
+    height: 10px;
+    border-radius: 5px;
+    background: Theme.glass-hover;
+    opacity: Theme.motion ? 0.35 + 0.35 * (1 + sin(Theme.clock / 1.3s * 360deg)) / 2 : 0.5;
+}
+
+// Плитка быстрого доступа: знак, раздел, число ресурсов. Наведение — поверхность светлее,
+// знак ярче, выезжает стрелка; нажатие — лёгкое сжатие с пружинным возвратом.
+component QuickTile inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> caption;
+    // 0 — загрузка (заготовка вместо подписи), 1 — готово, 2 — каталог недоступен
+    in property <int> state;
+    callback activated();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activated(); }
+    height: 64px;
+    property <bool> hot: touch.has-hover;
+    transform-scale: touch.pressed ? 0.985 : 1;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    animate transform-scale { duration: touch.pressed ? Motion.micro : Motion.emphasized; easing: touch.pressed ? Motion.standard : Motion.spring; }
+    border-radius: 12px;
+    border-width: 1px;
+    background: root.hot ? Theme.card-surface-hover : Theme.card-surface;
+    border-color: root.hot ? Theme.glass-border-bright : Theme.glass-border;
+    animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 16px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            IconBadge { icon: root.icon; lit: root.hot; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            horizontal-stretch: 1;
+            Text { text: root.label; font-size: 14px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+            if root.state == 0: SkeletonLine { w: 64px; }
+            if root.state != 0: Text { text: root.state == 2 ? "—" : root.caption; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+        Rectangle {
+            width: 16px;
+            Glyph {
+                x: root.hot ? 0px : -6px;
+                animate x { duration: Motion.emphasized; easing: Motion.enter; }
+                text: Icons.chevron-right;
+                font-size: 11px;
+                color: Theme.text-primary;
+                opacity: root.hot ? 1 : 0;
+                animate opacity { duration: Motion.fast; easing: Motion.standard; }
+            }
+        }
+    }
+}
+
+// Строка панели: заголовок и подпись слева, метка справа (версия, дата). Нажатие
+// открывает карточку; строка без id — просто сведения.
+component PanelRow inherits Rectangle {
+    in property <HomeItem> item;
+    callback activated(string);
+    height: 52px;
+    property <bool> live: root.item.id != "";
+    property <bool> hot: touch.has-hover && root.live;
+    border-radius: 9px;
+    background: root.hot ? Theme.glass : transparent;
+    animate background { duration: Motion.fast; easing: Motion.standard; }
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-action-default => { if (root.live) { root.activated(root.item.id); } }
+    touch := TouchArea {
+        enabled: root.live;
+        mouse-cursor: root.live ? pointer : default;
+        clicked => { root.activated(root.item.id); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text { text: root.item.title; font-size: 13px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+            Text { text: root.item.detail; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+        if root.item.meta != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 22px;
+                border-radius: 11px;
+                border-width: 1px;
+                border-color: root.hot ? Theme.glass-border-bright : Theme.glass-border;
+                background: Theme.glass;
+                preferred-width: meta.preferred-width + 18px;
+                meta := Text { text: root.item.meta; font-size: 11px; font-weight: 600; color: Theme.text-secondary; }
+            }
+        }
+    }
+}
+
+// Панель главной: заголовок, до трёх строк или спокойное пустое состояние. Высота
+// панелей одна (рядом стоящие не прыгают): три строки или пустое состояние по центру.
+component HomePanel inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> note;
+    in property <[HomeItem]> items;
+    in property <string> empty-icon;
+    in property <string> empty-title;
+    in property <string> empty-text;
+    callback open(string);
+    border-radius: 14px;
+    border-width: 1px;
+    background: Theme.card-surface;
+    border-color: Theme.glass-border;
+    height: 240px;
+    VerticalLayout {
+        padding: 18px;
+        padding-bottom: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Glyph { text: root.icon; font-size: 14px; color: Theme.text-secondary; width: 16px; }
+            Text { text: root.title; font-size: 14px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            Text { text: root.note; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+        }
+        Rectangle { height: 1px; background: Theme.divider; }
+        if root.items.length > 0: VerticalLayout {
+            spacing: 2px;
+            alignment: start;
+            vertical-stretch: 1;
+            for it[i] in root.items: PanelRow {
+                item: it;
+                property <bool> shown: false;
+                Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+                opacity: self.shown ? 1 : 0;
+                animate opacity { duration: Motion.base; delay: Theme.motion ? i * Motion.stagger + 60ms : 0ms; easing: Motion.standard; }
+                activated(id) => { root.open(id); }
+            }
+        }
+        if root.items.length == 0: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            vertical-stretch: 1;
+            padding-left: 8px;
+            padding-right: 8px;
+            HorizontalLayout {
+                alignment: center;
+                IconBadge { icon: root.empty-icon; size: 34px; }
+            }
+            Text { text: root.empty-title; font-size: 13px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+            Text { text: root.empty-text; font-size: 12px; color: Theme.text-muted; horizontal-alignment: center; wrap: word-wrap; }
+        }
+    }
+}
+
+// Строка состояния каталога над заголовком: точка (пульсирует, пока идёт загрузка) и текст
+component CatalogStatus inherits HorizontalLayout {
+    in property <int> state;
+    in property <int> resources;
+    spacing: 9px;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.state == 2 ? Theme.text-muted : Theme.accent;
+            opacity: root.state == 0 && Theme.motion ? 0.3 + 0.7 * (1 + sin(Theme.clock / 1.4s * 360deg)) / 2 : 1;
+        }
+    }
+    Text {
+        text: root.state == 0 ? @tr("LOADING CATALOG") : root.state == 2 ? @tr("CATALOG UNAVAILABLE") : @tr("RESOURCES IN CATALOG: {}", root.resources);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 1.1px;
+        color: root.state == 2 ? Theme.text-muted : Theme.text-secondary;
+        vertical-alignment: center;
+    }
+}
+
+// Заголовок раздела главной со ссылкой справа («Весь каталог», «Смотреть все»)
+component BlockHeader inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> link;
+    callback link-clicked();
+    height: 30px;
+    SectionHeader { text: root.text; vertical-alignment: center; horizontal-stretch: 1; }
+    if root.link != "": Rectangle {
+        preferred-width: lk.preferred-width + 20px;
+        border-radius: 8px;
+        background: lt.has-hover ? Theme.glass : transparent;
+        animate background { duration: Motion.fast; easing: Motion.standard; }
+        lk := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 6px;
+            alignment: center;
+            Text { text: root.link; font-size: 12.5px; font-weight: 600; color: lt.has-hover ? Theme.text-primary : Theme.text-secondary; vertical-alignment: center; animate color { duration: Motion.fast; } }
+            Glyph { text: Icons.chevron-right; font-size: 9px; color: lt.has-hover ? Theme.text-primary : Theme.text-secondary; }
+        }
+        lt := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.link-clicked(); }
+        }
+    }
+}
+
+// Главная. Сверху вниз: что это и в каком состоянии каталог (компактный герой с
+// эмблемой), быстрый доступ к разделам, обновления и последние действия, новинки.
+// Блоки появляются по очереди с небольшим сдвигом — экран собирается сверху вниз.
+export component HomePage inherits VerticalLayout {
+    in property <int> script-count;
+    in property <int> plugin-count;
+    in property <int> program-count;
+    in property <int> resource-count;
+    // 0 — каталог загружается, 1 — готов, 2 — не загрузился (тогда error-text)
+    in property <int> state;
+    in property <string> error-text;
+    in property <[HomeItem]> updates;
+    in property <string> updates-note;
+    in property <[HomeItem]> activity;
+    in property <[CardRow]> recent;
+    in property <bool> loading;
+    in property <string> flying-id;
+    callback navigate(string);
+    callback origin(string, length, length, length, length);
+    callback open(string);
+    callback open-update(string);
+    callback quick(string, string, length, length);
+
+    spacing: 0;
+    property <bool> shown: false;
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; root.shown = true; } }
+    // Узкое окно (меньше ~1100 px по ширине): эмблема меньше, панели друг под другом
+    property <bool> narrow: root.width < 760px;
+
+    // Герой: состояние каталога, назначение приложения, два действия, эмблема
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 28px;
+        spacing: 24px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.page; easing: Motion.standard; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            CatalogStatus { state: root.state; resources: root.resource-count; }
+            Rectangle { height: 14px; }
+            Text { text: @tr("Editing tools,\nall in one place."); font-size: root.narrow ? 26px : 30px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; max-width: 560px; }
+            Rectangle { height: 10px; }
+            Text {
+                text: @tr("Scripts, plugins and programs for video editing and motion design. Editor Helper downloads, verifies and installs them for you.");
+                font-size: 14px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+                max-width: 500px;
+            }
+            Rectangle { height: 22px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                PrimaryButton { text: @tr("Browse catalog"); clicked => { root.navigate("all"); } }
+                GlassButton { icon: Icons.library; text: @tr("My Library"); clicked => { root.navigate("library"); } }
+            }
+        }
+        // Текст не шире 560 px: остальное место — сюда, эмблема у правого края (как ссылки
+        // «Весь каталог» и «Смотреть все» ниже), а не посередине развёрнутого окна
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            CosmicComposition { size: root.narrow ? 168px : 212px; }
+        }
+    }
+
+    // Быстрый доступ к разделам
+    VerticalLayout {
+        spacing: 12px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.base; delay: Theme.motion ? 90ms : 0ms; easing: Motion.standard; }
+        BlockHeader {
+            text: @tr("Quick access");
+            link: root.state == 1 ? @tr("Whole catalog · {}", root.resource-count) : "";
+            link-clicked => { root.navigate("all"); }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            QuickTile { horizontal-stretch: 1; icon: Icons.programs; label: @tr("Programs"); caption: @tr("Resources: {}", root.program-count); state: root.state; activated => { root.navigate("programs"); } }
+            QuickTile { horizontal-stretch: 1; icon: Icons.plugins; label: @tr("Plugins"); caption: @tr("Resources: {}", root.plugin-count); state: root.state; activated => { root.navigate("plugins"); } }
+            QuickTile { horizontal-stretch: 1; icon: Icons.scripts; label: @tr("Scripts"); caption: @tr("Resources: {}", root.script-count); state: root.state; activated => { root.navigate("scripts"); } }
+        }
+    }
+
+    // Обновления и последние действия: рядом на широком окне, друг под другом на узком
+    VerticalLayout {
+        padding-top: 32px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.base; delay: Theme.motion ? 150ms : 0ms; easing: Motion.standard; }
+        if !root.narrow: HorizontalLayout {
+            spacing: 12px;
+            HomePanel {
+                horizontal-stretch: 1;
+                icon: Icons.refresh;
+                title: @tr("Updates");
+                note: root.updates-note;
+                items: root.updates;
+                empty-icon: Icons.check;
+                empty-title: @tr("Everything is up to date");
+                empty-text: @tr("Editor Helper checks for new versions every 10 minutes, even in the tray.");
+                open(id) => { root.open-update(id); }
+            }
+            HomePanel {
+                horizontal-stretch: 1;
+                icon: Icons.clock;
+                title: @tr("Recent activity");
+                items: root.activity;
+                empty-icon: Icons.downloads;
+                empty-title: @tr("Nothing here yet");
+                empty-text: @tr("Programs, plugins and scripts you download or install will appear here.");
+                open(id) => { root.open(id); }
+            }
+        }
+        if root.narrow: VerticalLayout {
+            spacing: 12px;
+            HomePanel {
+                icon: Icons.refresh;
+                title: @tr("Updates");
+                note: root.updates-note;
+                items: root.updates;
+                empty-icon: Icons.check;
+                empty-title: @tr("Everything is up to date");
+                empty-text: @tr("Editor Helper checks for new versions every 10 minutes, even in the tray.");
+                open(id) => { root.open-update(id); }
+            }
+            HomePanel {
+                icon: Icons.clock;
+                title: @tr("Recent activity");
+                items: root.activity;
+                empty-icon: Icons.downloads;
+                empty-title: @tr("Nothing here yet");
+                empty-text: @tr("Programs, plugins and scripts you download or install will appear here.");
+                open(id) => { root.open(id); }
+            }
+        }
+    }
+
+    // Новинки, либо заготовки на время загрузки, либо ошибка с повтором
+    VerticalLayout {
+        padding-top: 32px;
+        spacing: 12px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.base; delay: Theme.motion ? 210ms : 0ms; easing: Motion.standard; }
+        if root.state != 2: BlockHeader {
+            text: @tr("Recently Added");
+            link: root.state == 1 ? @tr("View all") : "";
+            link-clicked => { root.navigate("all"); }
+        }
+        if root.state == 0: LoadingState { text: @tr("Loading catalog…"); }
+        if root.state == 1 && root.recent.length > 0: CardGrid {
+            rows: root.recent;
+            flying-id: root.flying-id;
+            open(id) => { root.open(id); }
+            origin(id, x, y, w, h) => { root.origin(id, x, y, w, h); }
+            quick(id, a, x, y) => { root.quick(id, a, x, y); }
+        }
+        if root.state == 2: ErrorState {
+            padding-top: 0;
+            title: @tr("Cannot load the catalog");
+            message: root.error-text;
+            retry => { root.navigate("retry"); }
+        }
+    }
+    Rectangle { height: 24px; }
+}

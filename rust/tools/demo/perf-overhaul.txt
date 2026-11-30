@@ -1,0 +1,65 @@
+# Замер после переработки установки/удаления (release, демо-каталог со стендовыми карточками):
+# покой, наведение, быстрое движение курсора по карточкам, смена разделов, «Установлено»,
+# симуляция перетаскивания окна; память в ключевых точках.
+#   powershell -File tools\demo\snap.ps1 -Release -DemoInstaller -Script tools\demo\perf-overhaul.txt
+
+timeout 20000
+waitfor Главная
+wait 2500
+mem старт
+page all
+waitfor AutoFix
+wait 2500
+mem каталог
+fps start
+wait 3000
+fps stop покой-каталог
+fps start
+hoverat AutoFix 0.5 0.3
+wait 3000
+fps stop наведение-3с
+fps start
+hoverat Demo Installer 0.5 0.3
+wait 80
+hoverat Demo Studio 0.5 0.3
+wait 80
+hoverat AutoFix 0.5 0.6
+wait 80
+hoverat Demo Installer 0.3 0.7
+wait 80
+hoverat Demo Studio 0.7 0.2
+wait 80
+hoverat AutoFix 0.2 0.2
+wait 80
+hoverat Demo Installer 0.8 0.5
+wait 80
+hoverat Demo Studio 0.5 0.8
+wait 80
+fps stop курсор-по-карточкам
+nojobs
+hoverat ~Поиск по названию 0.5 0.5
+wait 1500
+fps start
+wait 3000
+fps stop после-наведения
+fps start
+click Программы
+wait 1200
+fps stop вкладка-программы
+fps start
+click Установлено
+waitfor ~Установлено:
+wait 1200
+fps stop вкладка-установлено
+mem установлено
+fps start
+click Плагины
+wait 1200
+fps stop вкладка-плагины
+fps start
+dragsim 3000
+fps stop перетаскивание
+fps start
+wait 2000
+fps stop после-перетаскивания
+mem конец

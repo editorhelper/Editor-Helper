@@ -1,0 +1,21 @@
+page scripts
+waitfor Batch Rename
+wait 1500
+frames nav 9 20 | clickc Программы
+wait 700
+frames hov 7 20 | hover Demo Studio
+wait 600
+frames open 11 20 | clickc Demo Studio
+wait 1000
+frames back 9 20 | clickc Назад в каталог
+wait 900
+frames auth 7 20 | clickc Войти
+wait 700
+frames authclose 6 20 | key Escape
+wait 600
+click Скрипты
+waitfor Batch Rename
+click Batch Rename
+waitfor Назад в каталог
+wait 800
+frames toast 8 30 | clickc Скачать

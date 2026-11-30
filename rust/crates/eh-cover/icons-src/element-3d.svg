@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Объёмный куб на орбите: 3D-объекты прямо в композиции -->
+  <defs>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#dcdcdc"/></linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8a8a8"/><stop offset="1" stop-color="#6a6a6a"/></linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#666"/><stop offset="1" stop-color="#333"/></linearGradient>
+  </defs>
+  <g transform="rotate(-14 256 296)">
+    <path d="M 16 296 A 240 62 0 0 1 496 296" fill="none" stroke="#bdbdbd" stroke-width="7" opacity="0.6"/>
+  </g>
+  <polygon points="256,40 436,142 256,244 76,142" fill="url(#top)"/>
+  <polygon points="76,142 256,244 256,454 76,352" fill="url(#left)"/>
+  <polygon points="436,142 256,244 256,454 436,352" fill="url(#right)"/>
+  <polyline points="76,142 256,244 436,142" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <line x1="256" y1="244" x2="256" y2="454" stroke="#fff" stroke-width="4" opacity="0.85"/>
+  <g transform="rotate(-14 256 296)">
+    <path d="M 496 296 A 240 62 0 0 1 16 296" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="484" cy="322" r="24" fill="#fff"/>
+  </g>
+</svg>

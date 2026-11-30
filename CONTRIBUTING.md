@@ -1,47 +1,44 @@
-# Contributing to Editor Helper
+# Как участвовать
 
-Thanks for your interest! A few ground rules keep this project healthy.
+Спасибо за интерес к Editor Helper. Коротко о том, как устроена работа.
 
-## Getting set up
+## Перед pull request
 
-```powershell
-git clone https://github.com/editorhelper/Editor-Helper.git
-cd Editor-Helper
-dotnet build EditorHelper.sln
-```
+1. Тесты проходят:
+   ```powershell
+   cd rust; . .\env.ps1
+   cargo test -p eh-shared -p eh-server -p eh-client -p eh-setup -p eh-updater
+   ```
+2. Clippy без ошибок корректности:
+   ```powershell
+   cargo clippy -p eh-shared -p eh-server -p eh-client -p eh-updater --all-targets -- -D clippy::correctness -D clippy::suspicious
+   ```
+3. Новые зависимости проходят `cargo-deny check`: только разрешительные лицензии и только crates.io. Тяжёлые зависимости без необходимости не добавляем.
+4. Изменения в авторизации, раздаче файлов, установке, обновлениях и откате сопровождаются тестом. Регрессионные тесты безопасности называются `redteam_*`.
 
-This repository contains the client application. The catalog server runs
-separately.
+## Правила безопасности для кода
 
-## Before you open a pull request
+- **Никаких секретов в репозитории**, тестах и примерах: только заведомо фиктивные значения. Перед коммитом полезно запустить `gitleaks git --config .gitleaks.toml`.
+- **Права проверяет сервер.** Проверки в интерфейсе клиента — удобство, а не защита.
+- **Данные от клиента — недоверенные:**
+  - длина и символы проверяются;
+  - пути — только относительные внутри своей папки;
+  - URL проверяются на SSRF.
+- **Ничего, что скачано, не запускается без проверки:**
+  - SHA-256 сверяется;
+  - подпись проверяется;
+  - запуск — с подтверждения пользователя.
+- **Тестовые режимы** (вход для разработки, локальные посты, доверие к любому ключу политики):
+  - работают только в `Development`;
+  - сервер не стартует с ними в `Production`.
+- **Формат файлов пользователя меняется только добавлением полей.** Старая версия после отката должна прочитать новый файл.
 
-1. **Build must be clean** — zero warnings, zero errors:
-   `dotnet build EditorHelper.sln`.
-2. **Match the existing style.** The codebase uses Russian comments for
-   non-obvious constraints and no comments for the obvious. WPF UI is built
-   in code-behind with the shared design system (`Ui/Palette.cs`,
-   `Resources/Styles.xaml`, `Ui/Motion.cs`) — don't introduce a second theme
-   or a UI framework.
-3. **No secrets in code, tests, or docs.** Bot tokens, admin tokens and
-   personal IDs never belong in the repository. Server secrets go in
-   environment variables or `server-data/secrets.json` (gitignored).
-4. **Keep the architecture.** One Telegram bot, one polling loop, one
-   catalog provider interface. Authorization is enforced server-side —
-   client-side hiding is convenience only.
+## Workflow
 
-## Commit style
+- Сторонние GitHub Actions закрепляются на SHA коммита (`uses: owner/action@<sha> # vX.Y.Z`).
+- Права `GITHUB_TOKEN` минимальные, `pull_request_target` не используется.
+- Секреты подписи — только в защищённом окружении выпуска, не в pull request.
 
-- Short imperative summary line.
-- Body explains *why*, not *what* — the diff shows what.
-- No secrets, no personal data, no machine-specific paths.
+## Уязвимости
 
-## Reporting bugs
-
-Use the issue templates. Include: what you did, what you expected, what
-happened, app version (Settings → About), and whether you were on a local
-catalog or a server connection.
-
-## Licensing
-
-By contributing you agree that your contributions are licensed under the
-project's [MIT license](LICENSE).
+Не в issue, а через приватное сообщение: см. [SECURITY.md](SECURITY.md).

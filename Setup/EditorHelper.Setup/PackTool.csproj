@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Паковщик payload для сборки установщика: вызывает LzmaPayload.Pack из
+    проекта установщика. PowerShell-паковщик был непростительно медленным
+    на 145 МБ (построчные вызовы .NET из PS), этот runner пакует за секунды.
+    Сборочный пайплайн (Setup\pack-installer.cmd) вызывает его вместо
+    прежнего медленного PowerShell-паковщика.
+
+    Файл лежит в папке проекта установщика, поэтому глоб-компиляция схватила
+    бы WPF-исходники: компилируем только свой Program.cs.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PackTool</AssemblyName>
+    <RootNamespace>EditorHelper.Setup.PackTool</RootNamespace>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <!-- Без ссылки на WPF-проект: LzmaPayload компилируется напрямую.
+       Compile Remove очищает глоб, затем включаются только нужные файлы -->
+  <ItemGroup>
+    <Compile Remove="**/*.cs" />
+    <Compile Include="PackTool\Program.cs" />
+    <Compile Include="Logic\LzmaPayload.cs" />
+    <Compile Include="Logic\EmbeddedPayload.cs" />
+    <Compile Include="Logic\PathSafe.cs" />
+  </ItemGroup>
+
+</Project>

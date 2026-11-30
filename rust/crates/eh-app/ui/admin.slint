@@ -1,0 +1,794 @@
+// Админ-панель (MainWindow.Admin.cs и Views/AdminEditorView): список карточек с поиском,
+// фильтрами и страницами; форма карточки с версиями из постов Telegram и предпросмотром.
+// Панель — удобство: каждое действие проверяет сервер по роли Owner.
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { PrimaryButton, GlassButton, Glyph, Chip, IconButton, GlassInput, Toggle, Spinner, PageHeader } from "widgets.slint";
+import { Scroller } from "scroll.slint";
+import { ResourceCard } from "card.slint";
+import { EmptyState, LoadingState } from "catalog.slint";
+import { AdminRow, Choice, EditorData, PackageForm, CardData, AutoStat, AutoItem, AdminUserCard } from "types.slint";
+
+// Выпадающий список в стиле приложения
+export component GlassCombo inherits Rectangle {
+    in property <[Choice]> choices;
+    in-out property <string> value;
+    in property <string> label;
+    callback changed(string);
+    height: 36px;
+    border-radius: 9px;
+    border-width: 1px;
+    background: t.has-hover ? #FFFFFF14 : Theme.glass;
+    border-color: t.has-hover ? Theme.check-border : Theme.input-border;
+    animate background, border-color { duration: Motion.fast; easing: Motion.standard; }
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        // Значение без подписи в списке показывается как есть
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            font-size: 12.5px;
+            color: Theme.text-primary;
+            overflow: elide;
+            text: root.value;
+        }
+        Glyph {
+            text: Icons.chevron-down;
+            font-size: 9px;
+            color: t.has-hover ? Theme.text-primary : Theme.text-secondary;
+            y: t.has-hover ? 1px : 0;
+            animate y { duration: Motion.base; easing: Motion.soft-spring; }
+        }
+    }
+    // Подпись выбранного варианта ложится поверх значения
+    for c in root.choices: Rectangle {
+        visible: c.value == root.value;
+        x: 1px;
+        y: 1px;
+        width: parent.width - 30px;
+        height: parent.height - 2px;
+        background: t.has-hover ? #1A1A1A : #0E0E0E;
+        border-top-left-radius: 8px;
+        border-bottom-left-radius: 8px;
+        Text {
+            x: 11px;
+            width: parent.width - 12px;
+            text: c.text;
+            vertical-alignment: center;
+            font-size: 12.5px;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 180px);
+        Rectangle {
+            // Раскрытие от поля: проявление, сдвиг вниз и лёгкое увеличение от верхнего края
+            property <bool> shown: false;
+            Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+            opacity: self.shown ? 1 : 0;
+            animate opacity { duration: Motion.base; easing: Motion.standard; }
+            transform-scale: self.shown ? 1 : 0.97;
+            transform-origin: { x: self.width / 2, y: 0 };
+            animate transform-scale { duration: Motion.emphasized; easing: Motion.enter; }
+            background: #0E0E0EF8;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.glass-border-bright;
+            drop-shadow-blur: 20px;
+            drop-shadow-color: #000000A0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                for c in root.choices: Rectangle {
+                    height: 32px;
+                    border-radius: 7px;
+                    background: it.pressed ? Theme.glass-pressed : it.has-hover ? Theme.glass-hover : c.value == root.value ? Theme.glass : transparent;
+                    animate background { duration: it.pressed ? Motion.micro : Motion.fast; easing: Motion.standard; }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Glyph { text: c.value == root.value ? Icons.check : ""; font-size: 10px; width: 12px; color: Theme.text-primary; }
+                        Text { text: c.text; font-size: 12.5px; color: Theme.text-primary; vertical-alignment: center; }
+                    }
+                    it := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.value = c.value;
+                            root.changed(c.value);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component StatusChip inherits Rectangle {
+    in property <string> status;
+    in property <string> text;
+    width: 116px;
+    height: 30px;
+    border-radius: 9px;
+    border-width: 1px;
+    background: root.status == "published" ? Theme.glass-hover : root.status == "draft" ? transparent : Theme.glass;
+    border-color: root.status == "published" ? Theme.card-border-hover : root.status == "draft" ? Theme.glass-border : Theme.glass-border-bright;
+    Text {
+        text: root.text;
+        font-size: 11px;
+        font-weight: 600;
+        color: root.status == "published" ? Theme.text-primary : root.status == "draft" ? Theme.text-muted : Theme.text-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        width: parent.width - 12px;
+    }
+}
+
+component AdminRowView inherits Rectangle {
+    in property <AdminRow> item;
+    in property <int> index;
+    callback edit(string);
+    callback action(string, string);
+    property <bool> shown: false;
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: Motion.base; delay: Theme.motion ? min(root.index, 10) * Motion.stagger : 0ms; easing: Motion.standard; }
+    background: Theme.card-surface;
+    border-width: 1px;
+    border-color: Theme.card-border-rest;
+    border-radius: 12px;
+    preferred-height: layout.preferred-height;
+    layout := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            StatusChip { status: root.item.status; text: root.item.status-text; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text { text: root.item.title; font-size: 14px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+            Text { text: root.item.subtitle; font-size: 12px; color: Theme.text-secondary; overflow: elide; max-width: 620px; }
+            HorizontalLayout {
+                padding-top: 4px;
+                spacing: 8px;
+                alignment: start;
+                for b in root.item.badges: Chip { text: b; }
+                if root.item.featured: Chip { text: @tr("Featured"); bright: true; }
+            }
+            Text { text: root.item.dates; font-size: 11px; color: Theme.text-muted; }
+            if root.item.problem != "": Text { text: root.item.problem; font-size: 11px; color: Theme.text-primary; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                IconButton { icon: Icons.edit; label: @tr("Edit"); clicked => { root.edit(root.item.id); } }
+                IconButton { icon: Icons.copy; label: @tr("Duplicate"); clicked => { root.action(root.item.id, "duplicate"); } }
+                if root.item.status != "published": IconButton { icon: Icons.send; label: @tr("Publish"); clicked => { root.action(root.item.id, "publish"); } }
+                if root.item.status != "draft": IconButton { icon: Icons.hide; label: @tr("Unpublish"); clicked => { root.action(root.item.id, "unpublish"); } }
+                IconButton { icon: Icons.delete; label: @tr("Delete"); clicked => { root.action(root.item.id, "delete"); } }
+            }
+        }
+    }
+}
+
+// Ресурс, найденный автоимпортом в канале
+component AutoRowView inherits Rectangle {
+    in property <AutoItem> item;
+    callback action(string, string);
+    property <bool> attention: root.item.status == "failed" || root.item.status == "retry" || root.item.status == "blocked";
+    background: Theme.glass;
+    border-width: 1px;
+    border-color: root.attention ? Theme.glass-border-bright : Theme.glass-border;
+    border-radius: 10px;
+    preferred-height: row.preferred-height;
+    row := HorizontalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 150px;
+                height: 26px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: root.item.status == "imported" ? Theme.card-border-hover : Theme.glass-border;
+                background: root.item.status == "imported" ? Theme.glass-hover : transparent;
+                Text {
+                    text: root.item.status-text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: root.item.status == "imported" || root.attention ? Theme.text-primary : Theme.text-secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width - 10px;
+                    overflow: elide;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.item.title; font-size: 13px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+            if root.item.line != "": Text { text: root.item.line; font-size: 11.5px; color: Theme.text-secondary; overflow: elide; }
+            if root.item.note != "": Text { text: root.item.note; font-size: 11.5px; color: root.attention ? Theme.text-primary : Theme.text-muted; wrap: word-wrap; }
+            if root.item.verify-text != "": Text { text: root.item.verify-text; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                if root.item.card-id != "": GlassButton { small: true; text: @tr("Card"); clicked => { root.action(root.item.key, "open"); } }
+                if root.item.can-verify: GlassButton { small: true; text: @tr("Check download"); clicked => { root.action(root.item.key, "verify"); } }
+                GlassButton { small: true; icon: Icons.refresh; text: @tr("Analyze again"); clicked => { root.action(root.item.key, "reanalyze"); } }
+            }
+        }
+    }
+}
+
+// Автоимпорт: что нашёл сервер в канале и что с этим стало
+component AutoImportPanel inherits Rectangle {
+    in property <[AutoStat]> stats;
+    in property <[AutoItem]> items;
+    in property <string> summary;
+    in property <string> message;
+    in property <bool> busy;
+    in-out property <bool> open;
+    callback run();
+    callback action(string, string);
+    background: Theme.card-surface;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    border-radius: 14px;
+    preferred-height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                alignment: center;
+                Text { text: @tr("Auto-import from the channel"); font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+                Text { text: root.summary; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+            }
+            if root.busy: VerticalLayout { alignment: center; Spinner { width: 18px; height: 18px; } }
+            VerticalLayout {
+                alignment: center;
+                GlassButton {
+                    small: true;
+                    text: root.open ? @tr("Hide resources") : @tr("Resources ({})", root.items.length);
+                    clicked => { root.open = !root.open; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PrimaryButton { pad-x: 16px; text: @tr("Check for new files"); enabled: !root.busy; clicked => { root.run(); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            for s in root.stats: Rectangle {
+                horizontal-stretch: 1;
+                height: 52px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: s.alert ? Theme.glass-border-bright : Theme.glass-border;
+                background: s.alert ? Theme.glass-hover : Theme.glass;
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    alignment: center;
+                    spacing: 1px;
+                    Text { text: s.value; font-size: 16px; font-weight: 600; color: Theme.text-primary; }
+                    Text { text: s.label; font-size: 10.5px; color: Theme.text-muted; overflow: elide; }
+                }
+            }
+        }
+        if root.message != "": Text { text: root.message; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+        if root.open: VerticalLayout {
+            spacing: 6px;
+            for it in root.items: AutoRowView { item: it; action(k, a) => { root.action(k, a); } }
+        }
+    }
+}
+
+// Пользователь по Telegram ID и его компьютер: отвязка устройства — только здесь и в боте
+// у владельца (пользователь сам отвязать не может, сервер проверяет роль)
+component UserDevicePanel inherits Rectangle {
+    in property <AdminUserCard> user;
+    in property <string> message;
+    in property <bool> busy;
+    in-out property <string> query;
+    callback find();
+    callback unbind();
+    background: Theme.card-surface;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    border-radius: 14px;
+    preferred-height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                alignment: center;
+                Text { text: @tr("User device"); font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+                Text { text: @tr("Find a user by Telegram ID to unlink their computer after a support request."); font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+            }
+            // По центру строки: при узком окне подсказка слева в три строки не растягивает поле
+            VerticalLayout {
+                alignment: center;
+                GlassInput {
+                    width: 190px;
+                    label: @tr("Telegram ID");
+                    placeholder: @tr("Telegram ID");
+                    input-type: InputType.number;
+                    text <=> root.query;
+                    accepted => { root.find(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                GlassButton { pad-x: 16px; text: @tr("Find"); enabled: !root.busy && root.query != ""; clicked => { root.find(); } }
+            }
+        }
+        if root.user.found: Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+            background: Theme.glass;
+            preferred-height: card.preferred-height;
+            card := HorizontalLayout {
+                padding: 12px;
+                padding-left: 14px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    Text { text: root.user.name; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+                    Text { text: root.user.details; font-size: 12px; color: Theme.text-secondary; overflow: elide; }
+                    Text {
+                        text: root.user.has-device ? root.user.device : @tr("No linked device");
+                        font-size: 12px;
+                        color: root.user.has-device ? Theme.text-primary : Theme.text-muted;
+                        overflow: elide;
+                    }
+                    if root.user.has-device: Text { text: root.user.device-dates; font-size: 11.5px; color: Theme.text-muted; overflow: elide; }
+                }
+                if root.busy: VerticalLayout { alignment: center; Spinner { width: 18px; height: 18px; } }
+                VerticalLayout {
+                    alignment: center;
+                    GlassButton { pad-x: 16px; text: @tr("Unlink device"); enabled: !root.busy && root.user.has-device; clicked => { root.unbind(); } }
+                }
+            }
+        }
+        if root.message != "": Text { text: root.message; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+    }
+}
+
+export component AdminPage inherits VerticalLayout {
+    in property <[AdminRow]> rows;
+    in property <bool> loading;
+    in property <string> error;
+    in-out property <string> query;
+    in property <[Choice]> status-filters;
+    in property <[Choice]> type-filters;
+    in-out property <string> status-filter;
+    in-out property <string> type-filter;
+    in property <int> page-index;
+    in property <int> page-count;
+    in property <string> summary;
+    in-out property <bool> import-open;
+    in-out property <string> import-text;
+    in-out property <string> import-type;
+    in property <[Choice]> import-types;
+    in property <bool> import-busy;
+    in property <string> import-result;
+    in property <[AutoStat]> auto-stats;
+    in property <[AutoItem]> auto-items;
+    in property <string> auto-summary;
+    in property <string> auto-message;
+    in property <bool> auto-busy;
+    in property <bool> auto-visible;
+    in-out property <bool> auto-open;
+    callback auto-run();
+    callback auto-action(string, string);
+    in property <bool> user-visible;
+    in property <AdminUserCard> user-card;
+    in property <string> user-message;
+    in property <bool> user-busy;
+    in-out property <string> user-query;
+    callback user-find();
+    callback user-unbind();
+    callback run-import();
+    callback search(string);
+    callback filter();
+    callback reload();
+    callback create();
+    callback edit(string);
+    callback action(string, string);
+    callback go-page(int);
+
+    spacing: 0;
+    // В одну строку панель помещается от ~880 px ширины страницы; в узком окне поиск
+    // с обновлением — первой строкой, фильтры и действия — второй
+    property <bool> narrow: root.width < 880px;
+    PageHeader { title: @tr("Admin Panel"); subtitle: @tr("Catalog cards: create, publish and delete"); }
+    Rectangle {
+        background: Theme.card-surface;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+        border-radius: 14px;
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 10px;
+            if !root.narrow: HorizontalLayout {
+                spacing: 10px;
+                GlassInput {
+                    horizontal-stretch: 1;
+                    min-width: 200px;
+                    text <=> root.query;
+                    placeholder: @tr("Search by title, description, category, author and tags");
+                    edited(t) => { root.search(t); }
+                }
+                GlassCombo { width: 140px; label: @tr("Type"); choices: root.type-filters; value <=> root.type-filter; changed => { root.filter(); } }
+                GlassCombo { width: 150px; label: @tr("Status"); choices: root.status-filters; value <=> root.status-filter; changed => { root.filter(); } }
+                IconButton { size: 36px; icon: Icons.refresh; label: @tr("Reload from server"); clicked => { root.reload(); } }
+                GlassButton { min-width: self.preferred-width; pad-x: 14px; text: @tr("Import from Telegram"); clicked => { root.import-open = !root.import-open; } }
+                PrimaryButton { min-width: self.preferred-width; pad-x: 18px; text: @tr("New card"); clicked => { root.create(); } }
+            }
+            if root.narrow: HorizontalLayout {
+                spacing: 10px;
+                GlassInput {
+                    horizontal-stretch: 1;
+                    text <=> root.query;
+                    placeholder: @tr("Search by title, description, category, author and tags");
+                    edited(t) => { root.search(t); }
+                }
+                IconButton { size: 36px; icon: Icons.refresh; label: @tr("Reload from server"); clicked => { root.reload(); } }
+            }
+            if root.narrow: HorizontalLayout {
+                spacing: 10px;
+                GlassCombo { horizontal-stretch: 1; min-width: 110px; max-width: 140px; label: @tr("Type"); choices: root.type-filters; value <=> root.type-filter; changed => { root.filter(); } }
+                GlassCombo { horizontal-stretch: 1; min-width: 120px; max-width: 150px; label: @tr("Status"); choices: root.status-filters; value <=> root.status-filter; changed => { root.filter(); } }
+                Rectangle { horizontal-stretch: 1; }
+                GlassButton { min-width: self.preferred-width; pad-x: 14px; text: @tr("Import from Telegram"); clicked => { root.import-open = !root.import-open; } }
+                PrimaryButton { min-width: self.preferred-width; pad-x: 18px; text: @tr("New card"); clicked => { root.create(); } }
+            }
+        }
+    }
+    if root.auto-visible: Rectangle { height: 12px; }
+    if root.auto-visible: AutoImportPanel {
+        stats: root.auto-stats;
+        items: root.auto-items;
+        summary: root.auto-summary;
+        message: root.auto-message;
+        busy: root.auto-busy;
+        open <=> root.auto-open;
+        run => { root.auto-run(); }
+        action(k, a) => { root.auto-action(k, a); }
+    }
+    if root.user-visible: Rectangle { height: 12px; }
+    if root.user-visible: UserDevicePanel {
+        user: root.user-card;
+        message: root.user-message;
+        busy: root.user-busy;
+        query <=> root.user-query;
+        find => { root.user-find(); }
+        unbind => { root.user-unbind(); }
+    }
+    if root.import-open: Rectangle { height: 12px; }
+    if root.import-open: Rectangle {
+        background: Theme.card-surface;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+        border-radius: 14px;
+        preferred-height: il.preferred-height;
+        il := VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text { text: @tr("Import posts from the channel"); font-size: 14px; font-weight: 600; color: Theme.text-primary; }
+            Text {
+                text: @tr("One link per line. Editor Helper detects the program, version, build type and installation method; posts of one product become versions of one card. Nothing is published: new cards are drafts and new versions wait for your check.");
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            GlassInput { label: @tr("Post links"); text <=> root.import-text; multiline: true; min-height: 90px; placeholder: "https://t.me/c/…/123"; }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Text { text: @tr("Card type"); font-size: 12px; color: Theme.text-secondary; } }
+                GlassCombo { width: 180px; label: @tr("Card type"); choices: root.import-types; value <=> root.import-type; }
+                Rectangle { horizontal-stretch: 1; }
+                if root.import-busy: Spinner { width: 20px; height: 20px; }
+                PrimaryButton { pad-x: 18px; text: @tr("Import"); enabled: !root.import-busy; clicked => { root.run-import(); } }
+            }
+            if root.import-result != "": Text { text: root.import-result; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+        }
+    }
+    Rectangle { height: 16px; }
+    if root.summary != "": Text { text: root.summary; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+    if root.summary != "": Rectangle { height: 14px; }
+    if root.loading: LoadingState { text: @tr("Loading cards…"); }
+    if !root.loading && root.error != "": Rectangle {
+        background: Theme.card-surface;
+        border-width: 1px;
+        border-color: Theme.text-primary;
+        border-radius: 14px;
+        VerticalLayout {
+            padding: 24px;
+            spacing: 8px;
+            Text { text: @tr("Could not load the cards"); font-size: 15px; font-weight: 600; color: Theme.text-primary; }
+            Text { text: root.error; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+        }
+    }
+    if !root.loading && root.error == "" && root.rows.length == 0: EmptyState {
+        title: @tr("Nothing found");
+        message: @tr("No card matches the current search and filters.");
+    }
+    if !root.loading: VerticalLayout {
+        spacing: 10px;
+        for r[i] in root.rows: AdminRowView {
+            item: r;
+            index: i;
+            edit(id) => { root.edit(id); }
+            action(id, a) => { root.action(id, a); }
+        }
+    }
+    if root.page-count > 1: HorizontalLayout {
+        alignment: center;
+        padding-top: 14px;
+        spacing: 14px;
+        IconButton { icon: Icons.chevron-left; label: @tr("Previous page"); enabled: root.page-index > 0; clicked => { root.go-page(root.page-index - 1); } }
+        Text { text: @tr("Page {} of {}", root.page-index + 1, root.page-count); font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+        IconButton { icon: Icons.chevron-right; label: @tr("Next page"); enabled: root.page-index < root.page-count - 1; clicked => { root.go-page(root.page-index + 1); } }
+    }
+    Rectangle { height: 24px; }
+}
+
+component FieldLabel inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Theme.text-secondary;
+}
+
+component FormSection inherits Rectangle {
+    in property <string> title;
+    background: Theme.card-surface;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    border-radius: 14px;
+    preferred-height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        Text { text: root.title; font-size: 15px; font-weight: 600; color: Theme.text-primary; }
+        @children
+    }
+}
+
+export component AdminEditor inherits Rectangle {
+    in-out property <EditorData> data;
+    in-out property <[PackageForm]> packages;
+    in property <[Choice]> types;
+    in property <[Choice]> apps;
+    in property <[Choice]> install-types;
+    in property <[Choice]> statuses;
+    in property <[Choice]> modes;
+    in property <[Choice]> build-kinds;
+    in property <[Choice]> methods;
+    in property <[Choice]> targets;
+    in property <[Choice]> hosts;
+    in property <bool> busy;
+    in property <CardData> preview;
+    callback save();
+    callback cancel();
+    callback add-package();
+    callback remove-package(int);
+    callback check-package(int);
+    callback pick-file();
+    callback pick-banner();
+    callback generate-cover();
+
+    VerticalLayout {
+        spacing: 0;
+        HorizontalLayout {
+            spacing: 14px;
+            padding-bottom: 18px;
+            VerticalLayout {
+                alignment: center;
+                GlassButton { small: true; icon: Icons.back; text: ""; pad-x: 12px; accessible-label: @tr("Back to the card list"); clicked => { root.cancel(); } }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Text { text: root.data.is-new ? @tr("New card") : root.data.title; font-size: 26px; font-weight: 300; color: Theme.text-primary; overflow: elide; }
+                Text { text: @tr("Fields marked with an asterisk are required"); font-size: 12.5px; color: Theme.text-secondary; }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 24px;
+            form-scroll := Scroller {
+                horizontal-stretch: 1;
+                content-height: form.preferred-height + 16px;
+                form := VerticalLayout {
+                    width: parent.width - 18px;
+                    height: self.preferred-height;
+                    spacing: 16px;
+                    FormSection {
+                        title: @tr("Main");
+                        FieldLabel { text: @tr("Title *"); }
+                        GlassInput { label: @tr("Title *"); text <=> root.data.title; placeholder: "Adobe After Effects"; }
+                        FieldLabel { text: @tr("Short description *"); }
+                        GlassInput { label: @tr("Short description *"); text <=> root.data.description; multiline: true; min-height: 70px; }
+                        FieldLabel { text: @tr("Full description"); }
+                        GlassInput { label: @tr("Full description"); text <=> root.data.long-description; multiline: true; min-height: 110px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Type"); } GlassCombo { choices: root.types; value <=> root.data.kind; label: @tr("Type"); } }
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Application"); } GlassCombo { choices: root.apps; value <=> root.data.application; label: @tr("Application"); } }
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Installation"); } GlassCombo { choices: root.install-types; value <=> root.data.installation-type; label: @tr("Installation"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Version"); } GlassInput { label: @tr("Version"); text <=> root.data.version; placeholder: "1.0"; } }
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Category"); } GlassInput { label: @tr("Category"); text <=> root.data.category; } }
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Author"); } GlassInput { label: @tr("Author"); text <=> root.data.author; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Tags (comma separated)"); } GlassInput { label: @tr("Tags (comma separated)"); text <=> root.data.tags; } }
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Supported versions"); } GlassInput { label: @tr("Supported versions"); text <=> root.data.supported-versions; placeholder: "2022–2025"; } }
+                        }
+                        Text { text: @tr("For a plugin, script or extension the app checks before downloading that the application of a suitable version is installed. Empty — any version."); font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                        FieldLabel { text: @tr("Address (slug)"); }
+                        GlassInput { label: @tr("Address (slug)"); text <=> root.data.slug; placeholder: @tr("Created from the title"); }
+                    }
+                    FormSection {
+                        title: @tr("Publication");
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Status"); } GlassCombo { choices: root.statuses; value <=> root.data.status; label: @tr("Status"); } }
+                            if root.data.status == "scheduled": VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Publish at (local time, YYYY-MM-DD HH:MM)"); } GlassInput { label: @tr("Publish at (local time, YYYY-MM-DD HH:MM)"); text <=> root.data.scheduled-at; placeholder: "2026-12-01 12:00"; } }
+                        }
+                        Toggle { text: @tr("Show in “Featured”"); checked: root.data.is-featured; toggled(v) => { root.data.is-featured = v; } }
+                        Toggle { text: @tr("Free"); checked: root.data.is-free; toggled(v) => { root.data.is-free = v; } }
+                        FieldLabel { text: @tr("Note for the owner"); }
+                        GlassInput { label: @tr("Note for the owner"); text <=> root.data.note; }
+                        FieldLabel { text: @tr("Documentation link"); }
+                        GlassInput { label: @tr("Documentation link"); text <=> root.data.documentation-url; placeholder: "https://"; }
+                    }
+                    FormSection {
+                        title: @tr("Installation from Telegram posts");
+                        Text { text: @tr("Each version is a channel post with the installer or archive parts. The first version is the main one."); font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                        for p[i] in root.packages: Rectangle {
+                            background: Theme.glass;
+                            border-width: 1px;
+                            border-color: p.error != "" ? Theme.text-primary : Theme.glass-border;
+                            border-radius: 12px;
+                            preferred-height: pl.preferred-height;
+                            pl := VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: i == 0 ? @tr("Main version") : @tr("Version {}", i + 1); font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; }
+                                    GlassButton { small: true; text: @tr("Check post"); clicked => { root.check-package(i); } }
+                                    IconButton { icon: Icons.delete; label: @tr("Remove version"); clicked => { root.remove-package(i); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { spacing: 6px; width: 120px; FieldLabel { text: @tr("Version"); } GlassInput { label: @tr("Version"); text <=> p.version; placeholder: "2025"; } }
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Post link *"); } GlassInput { label: @tr("Post link *"); text <=> p.post-url; placeholder: "https://t.me/c/…/123"; } }
+                                    VerticalLayout { spacing: 6px; width: 150px; FieldLabel { text: @tr("Mode"); } GlassCombo { choices: root.modes; value <=> p.mode; label: @tr("Mode"); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Installer inside the archive"); } GlassInput { label: @tr("Installer inside the archive"); text <=> p.installer-path; placeholder: "Setup/setup.exe"; } }
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Name in installed programs"); } GlassInput { label: @tr("Name in installed programs"); text <=> p.detect-name; placeholder: "Adobe After Effects 2025"; } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Program file (detection)"); } GlassInput { label: @tr("Program file (detection)"); text <=> p.detect-exe; placeholder: "%ProgramFiles%\\Adobe\\…\\AfterFX.exe"; } }
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Registry key (detection)"); } GlassInput { label: @tr("Registry key (detection)"); text <=> p.detect-registry; placeholder: "HKLM\\SOFTWARE\\…"; } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { spacing: 6px; width: 190px; FieldLabel { text: @tr("Build"); } GlassCombo { choices: root.build-kinds; value <=> p.build-kind; label: @tr("Build"); } }
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Build author"); } GlassInput { label: @tr("Build author"); text <=> p.build-author; placeholder: @tr("Only if confirmed"); } }
+                                    VerticalLayout { spacing: 6px; width: 230px; FieldLabel { text: @tr("Installation method"); } GlassCombo { choices: root.methods; value <=> p.method; label: @tr("Installation method"); } }
+                                }
+                                if p.method == "installer" || p.method == "": VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Installer arguments"); } GlassInput { label: @tr("Installer arguments"); text <=> p.installer-args; placeholder: @tr("Optional, e.g. a download server for an online installer"); } }
+                                if p.method == "portable": VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Main EXE of the portable version"); } GlassInput { label: @tr("Main EXE of the portable version"); text <=> p.portable-exe; placeholder: "Program/Program.exe"; } }
+                                if p.method == "copy": HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { spacing: 6px; horizontal-stretch: 1; FieldLabel { text: @tr("Editor folder"); } GlassCombo { choices: root.targets; value <=> p.target-kind; label: @tr("Editor folder"); } }
+                                    VerticalLayout { spacing: 6px; width: 200px; FieldLabel { text: @tr("Editor versions"); } GlassInput { label: @tr("Editor versions"); text <=> p.target-versions; placeholder: "2022, 2024"; } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { spacing: 6px; width: 230px; FieldLabel { text: @tr("Required application"); } GlassCombo { choices: root.hosts; value <=> p.host; label: @tr("Required application"); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                Toggle { text: @tr("Checked — show this version in the catalog"); checked: p.verified; toggled(v) => { p.verified = v; } }
+                                if p.info-text != "": Text { text: p.info-text; font-size: 11.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                                if p.review-text != "": Text { text: p.review-text; font-size: 11.5px; color: Theme.text-primary; wrap: word-wrap; }
+                                if p.files-text != "": Text { text: p.files-text; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                                if p.error != "": Text { text: p.error; font-size: 12px; color: Theme.text-primary; wrap: word-wrap; }
+                            }
+                        }
+                        HorizontalLayout { alignment: start; GlassButton { small: true; icon: Icons.add; text: @tr("Add version"); clicked => { root.add-package(); } } }
+                    }
+                    FormSection {
+                        title: @tr("File and cover");
+                        FieldLabel { text: @tr("File for download (scripts, plugins)"); }
+                        Text { text: root.data.source-text; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            GlassButton { small: true; icon: Icons.upload; text: @tr("Upload file"); enabled: !root.busy; clicked => { root.pick-file(); } }
+                            GlassInput { horizontal-stretch: 1; text <=> root.data.external-url; placeholder: @tr("or an external link https://…"); }
+                        }
+                        FieldLabel { text: @tr("Cover"); }
+                        Text { text: root.data.banner-text; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                        HorizontalLayout { alignment: start; spacing: 10px; GlassButton { small: true; icon: Icons.upload; text: @tr("Choose image"); enabled: !root.busy && !root.data.is-new; clicked => { root.pick-banner(); } } GlassButton { small: true; text: @tr("Create cover"); enabled: !root.busy && !root.data.is-new; clicked => { root.generate-cover(); } } }
+                    }
+                }
+            }
+            VerticalLayout {
+                width: 340px;
+                spacing: 4px;
+                alignment: start;
+                Text { text: @tr("PREVIEW"); font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                Text { text: @tr("This is how the card looks in the catalog"); font-size: 11.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                Rectangle { height: 12px; }
+                ResourceCard { data: root.preview; appear: false; }
+            }
+        }
+        Rectangle {
+            background: Theme.bg-secondary;
+            Rectangle { height: 1px; y: 0; background: Theme.divider; }
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                Text { text: root.data.error; font-size: 12px; color: root.data.error != "" ? Theme.text-primary : Theme.text-muted; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                if root.busy: Spinner { size: 16px; tint: Theme.text-secondary; }
+                GlassButton { text: @tr("Cancel"); clicked => { root.cancel(); } }
+                PrimaryButton { pad-x: 24px; text: root.data.is-new ? @tr("Create card") : @tr("Save"); enabled: !root.busy; clicked => { root.save(); } }
+            }
+        }
+    }
+}

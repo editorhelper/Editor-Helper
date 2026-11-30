@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Утилита подписи обновлений. Запускается в CI после сборки установщика и
+    локально для генерации пары ключей. Формат подписи — общий исходник
+    Shared\UpdateSignature.cs, тот же, что проверяет клиент.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>UpdateSigner</AssemblyName>
+    <RootNamespace>EditorHelper.Tools</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Shared\SemVer.cs" Link="Shared\SemVer.cs" />
+    <Compile Include="..\..\Shared\UpdateSignature.cs" Link="Shared\UpdateSignature.cs" />
+  </ItemGroup>
+
+</Project>

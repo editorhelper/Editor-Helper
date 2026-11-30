@@ -1,0 +1,493 @@
+[
+ {
+  "name": "logo",
+  "bytes": 1818,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "spark-b",
+   "spark-a",
+   "puzzle",
+   "comet"
+  ],
+  "moving_frames": 178,
+  "problems": []
+ },
+ {
+  "name": "download",
+  "bytes": 932,
+  "frames": 151,
+  "layers": 5,
+  "animated_layers": 5,
+  "parts": [
+   "spark-r",
+   "spark-l",
+   "head",
+   "shaft",
+   "tray"
+  ],
+  "moving_frames": 74,
+  "problems": []
+ },
+ {
+  "name": "install",
+  "bytes": 954,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "seam",
+   "strap",
+   "lid",
+   "box"
+  ],
+  "moving_frames": 64,
+  "problems": []
+ },
+ {
+  "name": "update",
+  "bytes": 792,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "head-b",
+   "arc-b",
+   "head-a",
+   "arc-a"
+  ],
+  "moving_frames": 120,
+  "problems": []
+ },
+ {
+  "name": "settings",
+  "bytes": 1348,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "glint",
+   "pin",
+   "hub",
+   "gear"
+  ],
+  "moving_frames": 177,
+  "problems": []
+ },
+ {
+  "name": "support",
+  "bytes": 1247,
+  "frames": 181,
+  "layers": 7,
+  "animated_layers": 7,
+  "parts": [
+   "wave-11",
+   "wave-10",
+   "wave-01",
+   "wave-00",
+   "mouth",
+   "mic",
+   "band"
+  ],
+  "moving_frames": 147,
+  "problems": []
+ },
+ {
+  "name": "success",
+  "bytes": 775,
+  "frames": 181,
+  "layers": 6,
+  "animated_layers": 6,
+  "parts": [
+   "ray-3",
+   "ray-2",
+   "ray-1",
+   "ray-0",
+   "check",
+   "ring"
+  ],
+  "moving_frames": 93,
+  "problems": []
+ },
+ {
+  "name": "error",
+  "bytes": 617,
+  "frames": 151,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "stroke-b",
+   "stroke-a",
+   "ring"
+  ],
+  "moving_frames": 92,
+  "problems": []
+ },
+ {
+  "name": "warning",
+  "bytes": 892,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "dot",
+   "bar",
+   "triangle"
+  ],
+  "moving_frames": 88,
+  "problems": []
+ },
+ {
+  "name": "security",
+  "bytes": 960,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "glint",
+   "check",
+   "shield",
+   "ripple"
+  ],
+  "moving_frames": 109,
+  "problems": []
+ },
+ {
+  "name": "user",
+  "bytes": 763,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "head",
+   "body",
+   "halo"
+  ],
+  "moving_frames": 140,
+  "problems": []
+ },
+ {
+  "name": "info",
+  "bytes": 652,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "dot",
+   "stem",
+   "ring"
+  ],
+  "moving_frames": 126,
+  "problems": []
+ },
+ {
+  "name": "loading",
+  "bytes": 482,
+  "frames": 121,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "core",
+   "inner",
+   "outer"
+  ],
+  "moving_frames": 120,
+  "problems": []
+ },
+ {
+  "name": "back",
+  "bytes": 778,
+  "frames": 151,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "trail-1",
+   "trail-0",
+   "head",
+   "shaft"
+  ],
+  "moving_frames": 63,
+  "problems": []
+ },
+ {
+  "name": "message",
+  "bytes": 1128,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "dot-2",
+   "dot-1",
+   "dot-0",
+   "bubble"
+  ],
+  "moving_frames": 109,
+  "problems": []
+ },
+ {
+  "name": "ticket",
+  "bytes": 930,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "perf-2",
+   "perf-1",
+   "perf-0",
+   "body"
+  ],
+  "moving_frames": 98,
+  "problems": []
+ },
+ {
+  "name": "inbox",
+  "bytes": 849,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "letter",
+   "slot",
+   "tray"
+  ],
+  "moving_frames": 56,
+  "problems": []
+ },
+ {
+  "name": "faq",
+  "bytes": 737,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "dot",
+   "hook",
+   "ring"
+  ],
+  "moving_frames": 99,
+  "problems": []
+ },
+ {
+  "name": "devices",
+  "bytes": 845,
+  "frames": 181,
+  "layers": 6,
+  "animated_layers": 4,
+  "parts": [
+   "phone",
+   "content-1",
+   "content-0",
+   "base"
+  ],
+  "moving_frames": 70,
+  "problems": []
+ },
+ {
+  "name": "key",
+  "bytes": 1256,
+  "frames": 181,
+  "layers": 5,
+  "animated_layers": 5,
+  "parts": [
+   "glint-2",
+   "glint-1",
+   "glint-0",
+   "bit",
+   "key"
+  ],
+  "moving_frames": 86,
+  "problems": []
+ },
+ {
+  "name": "clock",
+  "bytes": 584,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "hub",
+   "hour",
+   "minute",
+   "ring"
+  ],
+  "moving_frames": 180,
+  "problems": []
+ },
+ {
+  "name": "note",
+  "bytes": 1201,
+  "frames": 181,
+  "layers": 7,
+  "animated_layers": 6,
+  "parts": [
+   "pen",
+   "ink",
+   "ring-3",
+   "ring-2",
+   "ring-1",
+   "ring-0"
+  ],
+  "moving_frames": 105,
+  "problems": []
+ },
+ {
+  "name": "users",
+  "bytes": 797,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "head",
+   "body",
+   "back"
+  ],
+  "moving_frames": 88,
+  "problems": []
+ },
+ {
+  "name": "close",
+  "bytes": 455,
+  "frames": 121,
+  "layers": 2,
+  "animated_layers": 2,
+  "parts": [
+   "b",
+   "a"
+  ],
+  "moving_frames": 44,
+  "problems": []
+ },
+ {
+  "name": "send",
+  "bytes": 1046,
+  "frames": 181,
+  "layers": 4,
+  "animated_layers": 4,
+  "parts": [
+   "trail-1",
+   "trail-0",
+   "fold",
+   "plane"
+  ],
+  "moving_frames": 88,
+  "problems": []
+ },
+ {
+  "name": "sparkles",
+  "bytes": 1056,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "dot",
+   "plus",
+   "big"
+  ],
+  "moving_frames": 119,
+  "problems": []
+ },
+ {
+  "name": "search",
+  "bytes": 773,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "glint",
+   "handle",
+   "lens"
+  ],
+  "moving_frames": 180,
+  "problems": []
+ },
+ {
+  "name": "list",
+  "bytes": 709,
+  "frames": 181,
+  "layers": 5,
+  "animated_layers": 5,
+  "parts": [
+   "check-1",
+   "check-0",
+   "line-2",
+   "line-1",
+   "line-0"
+  ],
+  "moving_frames": 71,
+  "problems": []
+ },
+ {
+  "name": "paperclip",
+  "bytes": 746,
+  "frames": 181,
+  "layers": 1,
+  "animated_layers": 1,
+  "parts": [
+   "clip"
+  ],
+  "moving_frames": 149,
+  "problems": []
+ },
+ {
+  "name": "plugin",
+  "bytes": 874,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "spark",
+   "cube",
+   "base"
+  ],
+  "moving_frames": 56,
+  "problems": []
+ },
+ {
+  "name": "bug",
+  "bytes": 1278,
+  "frames": 181,
+  "layers": 9,
+  "animated_layers": 9,
+  "parts": [
+   "ant-l",
+   "ant-r",
+   "leg-ll",
+   "leg-lm",
+   "leg-lu",
+   "leg-rl",
+   "leg-rm",
+   "leg-ru",
+   "body"
+  ],
+  "moving_frames": 180,
+  "problems": []
+ },
+ {
+  "name": "ban",
+  "bytes": 496,
+  "frames": 181,
+  "layers": 2,
+  "animated_layers": 2,
+  "parts": [
+   "slash",
+   "ring"
+  ],
+  "moving_frames": 101,
+  "problems": []
+ },
+ {
+  "name": "lock",
+  "bytes": 691,
+  "frames": 181,
+  "layers": 3,
+  "animated_layers": 3,
+  "parts": [
+   "shackle",
+   "hole",
+   "body"
+  ],
+  "moving_frames": 84,
+  "problems": []
+ }
+]

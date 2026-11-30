@@ -1,0 +1,137 @@
+{
+  "Version": "1.0",
+  "LastUpdated": "2026-10-30T16:37:22.8635124Z",
+  "Resources": [
+    {
+      "Id": "ae-motion-tools-v2",
+      "Slug": "motion-tools",
+      "Title": "Motion Tools Pro",
+      "Description": "Advanced motion design toolkit with 50\u002B presets and controllers for After Effects",
+      "LongDescription": "Motion Tools Pro is a comprehensive toolkit for motion designers working in After Effects. Features include: bezier curve controllers, advanced easing presets, motion path tools, and automated keyframe optimization.",
+      "Type": "Plugin",
+      "Application": "After Effects",
+      "Category": "Animation",
+      "Version": "2.1.4",
+      "Author": "Demo Studio",
+      "Tags": [
+        "animation",
+        "motion",
+        "keyframes",
+        "easing"
+      ],
+      "SupportedVersions": [
+        "CC 2020",
+        "CC 2021",
+        "CC 2022",
+        "CC 2023",
+        "CC 2024"
+      ],
+      "FileName": "MotionTools_v2.1.4.zxp",
+      "FileSize": 15728640,
+      "InstallationType": "Extension",
+      "PublishedAt": "2024-03-15T10:00:00Z",
+      "UpdatedAt": "2026-10-25T11:44:22.5762636Z",
+      "IsFeatured": true,
+      "IsFree": false,
+      "Checksum": "sha256:c46cacd249f298d0ac1d75823b65f1f7b79ae8fbf1c4f7474ebd66f61d501c9c",
+      "Status": "published",
+      "Links": [],
+      "Source": {
+        "Kind": "local",
+        "LocalPath": "Data/Assets/motion-tools.zxp",
+        "FileName": "MotionTools_v2.1.4.zxp",
+        "SizeBytes": 15728640,
+        "Sha256": "c46cacd249f298d0ac1d75823b65f1f7b79ae8fbf1c4f7474ebd66f61d501c9c",
+        "AddedAt": "2026-10-25T11:44:22.574194Z"
+      }
+    },
+    {
+      "Id": "ae-auto-backup",
+      "Slug": "auto-backup",
+      "Title": "Auto Backup Script",
+      "Description": "Automatically save project backups at custom intervals",
+      "LongDescription": "Never lose your work again! This script automatically creates timestamped backups of your After Effects project at intervals you define. Supports network drives and custom naming.",
+      "Type": "Script",
+      "Application": "After Effects",
+      "Category": "Utilities",
+      "Version": "1.5.2",
+      "Author": "DevTools",
+      "Tags": [
+        "backup",
+        "save",
+        "utility",
+        "automation"
+      ],
+      "SupportedVersions": [
+        "CC 2018",
+        "CC 2019",
+        "CC 2020",
+        "CC 2021",
+        "CC 2022",
+        "CC 2023",
+        "CC 2024"
+      ],
+      "FileName": "AutoBackup.jsx",
+      "FileSize": 51200,
+      "InstallationType": "Script",
+      "PublishedAt": "2023-05-20T08:00:00Z",
+      "UpdatedAt": "2026-10-25T11:44:22.5925974Z",
+      "IsFeatured": true,
+      "IsFree": true,
+      "Checksum": "sha256:db7160134740830d7955824349b108dc8074e3be3d2ecd47a64704cfc44a4d74",
+      "Status": "published",
+      "Links": [],
+      "Source": {
+        "Kind": "local",
+        "LocalPath": "Data/Assets/auto-backup.jsx",
+        "FileName": "AutoBackup.jsx",
+        "SizeBytes": 51200,
+        "Sha256": "db7160134740830d7955824349b108dc8074e3be3d2ecd47a64704cfc44a4d74",
+        "AddedAt": "2026-10-25T11:44:22.5895678Z"
+      }
+    },
+    {
+      "Id": "pr-transition-pack",
+      "Slug": "transition-pack",
+      "Title": "Cinematic Transitions",
+      "Description": "Pack of 120 smooth cinematic transitions for Premiere Pro",
+      "LongDescription": "Professional transition collection featuring smooth cuts, wipes, zooms, and light leaks. All GPU-accelerated for real-time playback. Includes preset browser integration.",
+      "Type": "Preset",
+      "Application": "Premiere Pro",
+      "Category": "Transitions",
+      "Version": "3.0.1",
+      "Author": "Cinema Pack",
+      "Tags": [
+        "transitions",
+        "cinematic",
+        "presets",
+        "effects"
+      ],
+      "SupportedVersions": [
+        "2020",
+        "2021",
+        "2022",
+        "2023",
+        "2024"
+      ],
+      "FileName": "CinematicTransitions_v3.zip",
+      "FileSize": 89128960,
+      "InstallationType": "Manual",
+      "PublishedAt": "2024-01-10T12:00:00Z",
+      "UpdatedAt": "2026-10-25T11:44:22.5951774Z",
+      "IsFeatured": true,
+      "IsFree": false,
+      "Checksum": "sha256:d5bcebb6b3e8d0fef8e955bb6a19f31c20143a38b340e7e25adb5f2517b3eaf7",
+      "Status": "published",
+      "Links": [],
+      "Source": {
+        "Kind": "local",
+        "LocalPath": "Data/Assets/cinematic-transitions.zip",
+        "FileName": "CinematicTransitions_v3.zip",
+        "SizeBytes": 89128960,
+        "Sha256": "d5bcebb6b3e8d0fef8e955bb6a19f31c20143a38b340e7e25adb5f2517b3eaf7",
+        "AddedAt": "2026-10-25T11:44:22.594819Z"
+      }
+    }
+  ]
+}

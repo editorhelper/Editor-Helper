@@ -1,0 +1,329 @@
+// Данные, которые Rust передаёт интерфейсу
+
+export enum Page { home, all, scripts, plugins, programs, library, downloads, installed, admin, settings }
+
+// Строка панели главной (обновления, последние действия): id карточки (пусто — строка
+// только для сведения), заголовок, подпись и метка справа
+export struct HomeItem {
+    id: string,
+    title: string,
+    detail: string,
+    meta: string,
+}
+
+// Слой обложки: картинка и её место в кадре (доли ширины и высоты кадра)
+export struct CoverLayer {
+    img: image,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    on: bool,
+}
+
+// Искра-крестик: центр (доли кадра) и сторона картинки (доля ширины кадра)
+export struct CoverSpark {
+    x: float,
+    y: float,
+    s: float,
+}
+
+// Обложка в едином стиле, разобранная на слои (рисует eh-cover)
+export struct CoverArt {
+    ready: bool,
+    // Все слои, сложенные в покое
+    flat: image,
+    glow: CoverLayer,
+    far: CoverLayer,
+    ribbon-a: CoverLayer,
+    ribbon-b: CoverLayer,
+    ribbon-c: CoverLayer,
+    stars: CoverLayer,
+    spark: image,
+    sparks: [CoverSpark],
+    tile-back: CoverLayer,
+    halo: CoverLayer,
+    tile: CoverLayer,
+    glyph: CoverLayer,
+    rim: CoverLayer,
+    divider: CoverLayer,
+    brand: CoverLayer,
+    line1: CoverLayer,
+    line2: CoverLayer,
+    // Центр передней плитки (ось наклона иконки), доли кадра
+    icon-x: float,
+    icon-y: float,
+}
+
+export struct CardData {
+    id: string,
+    title: string,
+    description: string,
+    kind: string,
+    application: string,
+    footer: string,
+    cover: image,
+    has-cover: bool,
+    art: CoverArt,
+    downloaded: bool,
+    installed-badge: string,
+    // «Идёт установка» / «Идёт скачивание» — только пока задача работает
+    activity: string,
+    // Быстрые действия: "" — нет (обычный файл), install, installed, busy
+    quick: string,
+    // У действия несколько версий на выбор — кнопка со стрелкой открывает меню
+    quick-several: bool,
+    // Ход операции (quick == busy)
+    quick-status: string,
+    quick-progress: float,
+    quick-indeterminate: bool,
+}
+
+// Строка раздела «Установлено»: одна установленная версия
+export struct InstalledItem {
+    // id версии (для действий) и карточки (для перехода)
+    id: string,
+    card-id: string,
+    title: string,
+    // «Версия 2024 · RePack by X»
+    subtitle: string,
+    kind: string,
+    // «Установлено через Editor Helper» / «Найдено на компьютере»
+    source: string,
+    cover: image,
+    has-cover: bool,
+    busy: bool,
+    status: string,
+    progress: float,
+    indeterminate: bool,
+    error: string,
+    // Версия удалена: строка проигрывает уход, затем приложение убирает её
+    leaving: bool,
+}
+
+export struct CardRow {
+    cards: [CardData],
+}
+
+export struct Section {
+    header: string,
+    rows: [CardRow],
+    has-more: bool,
+}
+
+export struct Toast {
+    id: int,
+    text: string,
+    accent: bool,
+    // Уведомление уходит: проигрывается уход, затем приложение убирает его из списка
+    leaving: bool,
+}
+
+export struct MenuItem {
+    id: string,
+    icon: string,
+    text: string,
+    hint: string,
+    accent: bool,
+}
+
+export enum AuthStage { idle, starting, waiting, confirming, done, error }
+
+export struct SettingsData {
+    language: string,
+    download-folder: string,
+    cache-text: string,
+    cache-empty: bool,
+    close-to-tray: bool,
+    auto-launch: bool,
+    catalog-source: string,
+    data-folder: string,
+}
+
+export struct UpdateState {
+    signed-in: bool,
+    busy: bool,
+    status: string,
+    detail: string,
+    notes: string,
+    available: bool,
+    version: string,
+    progress: float,
+    downloading: bool,
+    beta: bool,
+    release-url: string,
+}
+
+// Страница ресурса
+export struct DetailFact {
+    label: string,
+    value: string,
+}
+
+export struct VersionChoice {
+    id: string,
+    label: string,
+    size: string,
+    installed: bool,
+    selected: bool,
+}
+
+export struct LinkItem {
+    title: string,
+    url: string,
+}
+
+export struct DetailData {
+    id: string,
+    title: string,
+    author: string,
+    description: string,
+    long-description: string,
+    kind: string,
+    application: string,
+    version: string,
+    cover: image,
+    has-cover: bool,
+    art: CoverArt,
+    facts: [DetailFact],
+    tags: [string],
+    versions: [VersionChoice],
+    others: [VersionChoice],
+    links: [LinkItem],
+    size-text: string,
+    status-detail: string,
+    instructions-summary: string,
+    instructions-open: bool,
+    favorite: bool,
+    can-favorite: bool,
+    is-package: bool,
+    installed: bool,
+    installed-text: string,
+    primary-label: string,
+    primary-enabled: bool,
+    primary-visible: bool,
+    secondary-label: string,
+    secondary-visible: bool,
+    cancel-label: string,
+    cancel-enabled: bool,
+    can-delete-files: bool,
+    delete-files-label: string,
+    // Установленную версию можно удалить с компьютера
+    can-uninstall: bool,
+    downloaded-path: string,
+    instructions: string,
+    // Ход установки или скачивания
+    busy: bool,
+    stage: string,
+    progress: float,
+    indeterminate: bool,
+    progress-text: string,
+    message: string,
+    message-error: bool,
+}
+
+// Админ-панель
+export struct AdminRow {
+    id: string,
+    title: string,
+    subtitle: string,
+    status: string,
+    status-text: string,
+    badges: [string],
+    featured: bool,
+    dates: string,
+    problem: string,
+}
+
+// Автоимпорт: счётчик и найденный в канале ресурс
+export struct AutoStat {
+    label: string,
+    value: string,
+    alert: bool,
+}
+
+// Пункт со снимаемой галочкой в окне вопроса (ручное удаление: папка, запись, ярлыки)
+export struct ConfirmItem {
+    text: string,
+    hint: string,
+    checked: bool,
+}
+
+// Админка: найденный по Telegram ID пользователь и его компьютер
+export struct AdminUserCard {
+    found: bool,
+    name: string,
+    details: string,
+    has-device: bool,
+    device: string,
+    device-dates: string,
+}
+
+export struct AutoItem {
+    key: string,
+    title: string,
+    status: string,
+    status-text: string,
+    line: string,
+    note: string,
+    card-id: string,
+    can-verify: bool,
+    verify-text: string,
+}
+
+export struct Choice {
+    value: string,
+    text: string,
+}
+
+export struct PackageForm {
+    version: string,
+    post-url: string,
+    mode: string,
+    installer-path: string,
+    detect-name: string,
+    detect-exe: string,
+    detect-registry: string,
+    files-text: string,
+    error: string,
+    // Сборка и способ установки (определены импортом, правятся вручную)
+    build-kind: string,
+    build-author: string,
+    method: string,
+    portable-exe: string,
+    installer-args: string,
+    target-kind: string,
+    target-versions: string,
+    // Нужная программа версии: "" — как у карточки, "none" — не нужна
+    host: string,
+    verified: bool,
+    info-text: string,
+    review-text: string,
+}
+
+export struct EditorData {
+    id: string,
+    is-new: bool,
+    title: string,
+    slug: string,
+    description: string,
+    long-description: string,
+    kind: string,
+    application: string,
+    category: string,
+    version: string,
+    author: string,
+    tags: string,
+    supported-versions: string,
+    installation-type: string,
+    status: string,
+    scheduled-at: string,
+    note: string,
+    documentation-url: string,
+    is-featured: bool,
+    is-free: bool,
+    external-url: string,
+    source-text: string,
+    banner-text: string,
+    error: string,
+}

@@ -1,0 +1,55 @@
+name: Prepare Rust Beta (no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact beta version from the Rust Cargo manifests'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+  prepare:
+    needs: security
+    runs-on: windows-2025
+    timeout-minutes: 120
+    environment: release-signing
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+          path-type: inherit
+      - name: Rust GNU
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --component clippy
+          rustup default stable-x86_64-pc-windows-gnu
+          "$env:RUNNER_TEMP\msys64\mingw64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Tests
+        run: cargo test --locked -p eh-shared -p eh-server -p eh-client -p eh-setup -p eh-updater -p eh-app -p eh-cover
+      - name: Clippy
+        run: cargo clippy --locked -p eh-shared -p eh-server -p eh-client -p eh-setup -p eh-updater -p eh-app -p eh-cover --all-targets -- -D clippy::correctness -D clippy::suspicious
+      - name: Prepare signed beta only
+        env:
+          EH_RELEASE_VERSION: ${{ inputs.version }}
+          EH_UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: ./tools/releases/prepare-release.ps1 -Channel beta -Version $env:EH_RELEASE_VERSION -OutputDir "$PWD/dist/prepared" -CiChecksPassed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: prepared-beta
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            rust/dist/prepared/EditorHelper-Setup-*.exe
+            rust/dist/prepared/EditorHelper-Setup-*.exe.sha256
+            rust/dist/prepared/EditorHelper-Setup-*.exe.sig
+            rust/dist/prepared/release-manifest.json

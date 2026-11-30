@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Свечение на шахматке прозрачности: чёрный фон становится альфа-каналом -->
+  <defs>
+    <pattern id="ck" width="64" height="64" patternUnits="userSpaceOnUse"><rect width="64" height="64" fill="#2a2a2a"/><rect width="32" height="32" fill="#6a6a6a"/><rect x="32" y="32" width="32" height="32" fill="#6a6a6a"/></pattern>
+    <radialGradient id="g" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.7" stop-color="#fff" stop-opacity="0.35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <clipPath id="r"><rect x="40" y="40" width="432" height="432" rx="56"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect x="40" y="40" width="432" height="432" fill="url(#ck)"/>
+    <circle cx="256" cy="256" r="200" fill="url(#g)"/>
+    <circle cx="256" cy="256" r="62" fill="#fff"/>
+  </g>
+  <rect x="40" y="40" width="432" height="432" rx="56" fill="none" stroke="#fff" stroke-width="8"/>
+</svg>

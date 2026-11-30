@@ -1,0 +1,13 @@
+[package]
+name = "eh-demo-installer"
+description = "Безопасный фиктивный установщик и тестовая программа AutoFix для стенда: пишет только в папку стенда и свой ключ HKCU"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "DemoApp-Setup"
+path = "src/main.rs"
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

@@ -1,0 +1,25 @@
+# Настоящая установка Flowframes через Editor Helper (временная копия сервера, dev-вход, туннель 5090)
+timeout 15000
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+page all
+waitfor Flowframes
+clickat Flowframes 0.5 0.25
+waitfor Описание
+waitfor Установить
+snap 110-ff-before
+click Установить
+timeout 180000
+waitfor Запустить установщик?
+snap 111-ff-confirm
+click Запустить
+timeout 1800000
+waitfor Переустановить
+wait 1000
+snap 112-ff-after
+timeout 15000
+click Назад в каталог
+waitfor Flowframes
+wait 800
+snap 113-ff-catalog

@@ -1,0 +1,224 @@
+// Вход через Telegram: затемнение поверх интерфейса, карточка со статусом этапа.
+// Число из бота владельцу показывается крупно, чтобы сверить его в Telegram.
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { PrimaryButton, GlassButton, CaptionButton, Glyph, Spinner } from "widgets.slint";
+import { AuthStage } from "types.slint";
+
+export component AuthOverlay inherits Rectangle {
+    in property <AuthStage> stage;
+    in property <string> status-title;
+    in property <string> status-hint;
+    in property <string> button-text;
+    in property <string> confirm-number;
+    in property <bool> can-cancel;
+    in property <bool> completing;
+    callback start();
+    callback cancel();
+    callback close();
+
+    // 0..1: насколько окно входа показано (ведёт главное окно); при уходе нажатия не принимаются
+    in property <float> presence: 1;
+    in property <bool> interactive: true;
+    property <bool> shown: root.presence > 0.5;
+    Rectangle {
+        background: #000000B8;
+        opacity: root.presence;
+    }
+
+    // Клик по затемнению закрывает вход, если он не завершается
+    TouchArea {
+        enabled: root.interactive;
+        clicked => { if (!root.completing) { root.close(); } }
+    }
+    // Escape закрывает окно сразу: фокус берётся при открытии, а не по клику
+    esc := FocusScope {
+        focus-on-click: false;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape && !root.completing && root.interactive) { root.close(); return accept; }
+            reject
+        }
+    }
+
+    card := Rectangle {
+        width: min(400px, root.width - 64px);
+        height: layout.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (1 - root.presence) * 16px;
+        opacity: root.presence;
+        transform-scale: 0.96 + 0.04 * root.presence;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        background: Theme.card-surface;
+        border-color: Theme.card-border-rest;
+        border-width: 1px;
+        border-radius: 14px;
+        TouchArea { }
+        // Окно уходит — кнопки уже не нажимаются (блокируется только сама карточка)
+        if !root.interactive: TouchArea { z: 100; }
+
+        layout := VerticalLayout {
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-top: 26px;
+            padding-bottom: 24px;
+            spacing: 0;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 64px;
+                    height: 64px;
+                    Rectangle {
+                        border-radius: 32px;
+                        background: @radial-gradient(circle, #FFFFFF2E 0%, #FFFFFF00 70.7%);
+                        width: 92px;
+                        height: 92px;
+                    }
+                    Rectangle {
+                        x: 4px;
+                        y: 4px;
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 28px;
+                        background: Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: Theme.glass-border-bright;
+                        clip: true;
+                        Image { source: @image-url("img/avatar.png"); width: 56px; height: 56px; }
+                    }
+                }
+            }
+            Rectangle { height: 12px; }
+            Text { text: "EDITOR HELPER"; font-size: 10px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; }
+            Rectangle { height: 7px; }
+            Text { text: @tr("Account sign-in"); font-size: 24px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+            Rectangle { height: 6px; }
+            Text {
+                text: @tr("Sign in with Telegram to continue.");
+                font-size: 12.5px;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 20px; }
+
+            // Кнопка Telegram: белая, с логотипом или индикатором
+            tg := Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                property <bool> busy: root.stage == AuthStage.starting || root.stage == AuthStage.confirming;
+                background: tg-touch.pressed ? Theme.accent : Theme.accent-gradient;
+                transform-scale: tg-touch.pressed && !tg.busy ? 0.98 : 1;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                animate transform-scale { duration: tg-touch.pressed ? Motion.micro : Motion.emphasized; easing: tg-touch.pressed ? Motion.standard : Motion.spring; }
+                accessible-role: button;
+                accessible-label: root.button-text;
+                accessible-action-default => { if (!tg.busy) { root.start(); } }
+                Rectangle {
+                    border-radius: 10px;
+                    background: Theme.accent-gradient-hover;
+                    opacity: tg-touch.has-hover && !tg.busy ? 1 : 0;
+                    animate opacity { duration: Motion.fast; easing: Motion.standard; }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 9px;
+                    if !tg.busy: VerticalLayout { alignment: center; Path {
+                        width: 16px;
+                        height: 16px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        fill: Theme.on-accent;
+                        commands: "M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z";
+                    } }
+                    if tg.busy: VerticalLayout { alignment: center; Spinner { size: 15px; tint: Theme.on-accent; } }
+                    Text { text: root.button-text; font-size: 13px; font-weight: 600; color: Theme.on-accent; vertical-alignment: center; }
+                }
+                tg-touch := TouchArea {
+                    mouse-cursor: tg.busy ? default : pointer;
+                    clicked => { if (!tg.busy) { root.start(); } }
+                }
+            }
+            Rectangle { height: 14px; }
+
+            // Этап входа: значок, заголовок, подсказка
+            Rectangle {
+                background: Theme.glass;
+                border-color: Theme.glass-border;
+                border-width: 1px;
+                border-radius: 10px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 11px;
+                    padding-bottom: 11px;
+                    spacing: 11px;
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: #FFFFFF12;
+                        border-width: 1px;
+                        border-color: Theme.glass-border;
+                        if root.stage == AuthStage.idle: Glyph { text: Icons.contact; font-size: 12px; }
+                        if root.stage == AuthStage.starting || root.stage == AuthStage.waiting || root.stage == AuthStage.confirming: Spinner { size: 13px; stroke: 1.6px; }
+                        if root.stage == AuthStage.done: Path {
+                            width: 14px; height: 14px; viewbox-width: 14; viewbox-height: 14;
+                            commands: "M 3 7.2 L 5.8 10 L 11 4.4";
+                            stroke: Theme.text-primary; stroke-width: 1.8px; stroke-line-cap: round; fill: transparent;
+                        }
+                        if root.stage == AuthStage.error: Path {
+                            width: 14px; height: 14px; viewbox-width: 14; viewbox-height: 14;
+                            commands: "M 4.4 4.4 L 9.6 9.6 M 9.6 4.4 L 4.4 9.6";
+                            stroke: Theme.text-primary; stroke-width: 1.6px; stroke-line-cap: round; fill: transparent;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: root.status-title; font-size: 12px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; }
+                        Text { text: root.status-hint; font-size: 11px; color: Theme.text-secondary; wrap: word-wrap; }
+                    }
+                }
+            }
+            if root.confirm-number != "": VerticalLayout {
+                padding-top: 14px;
+                spacing: 4px;
+                Text { text: @tr("Number in Telegram"); font-size: 11px; color: Theme.text-muted; horizontal-alignment: center; }
+                Text {
+                    text: root.confirm-number;
+                    font-size: 34px;
+                    font-weight: 300;
+                    letter-spacing: 6px;
+                    color: Theme.text-primary;
+                    horizontal-alignment: center;
+                    accessible-role: text;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 12px;
+                GlassButton {
+                    text: @tr("Cancel sign-in");
+                    enabled: root.can-cancel;
+                    small: true;
+                    clicked => { root.cancel(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 14px;
+                spacing: 6px;
+                Glyph { text: Icons.lock; font-size: 10px; color: Theme.text-muted; }
+                Text { text: @tr("Secure sign-in with Telegram — no password needed."); font-size: 10.5px; color: Theme.text-muted; vertical-alignment: center; }
+            }
+        }
+        CaptionButton {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            icon: Icons.close;
+            label: @tr("Close");
+            clicked => { if (!root.completing) { root.close(); } }
+        }
+    }
+}

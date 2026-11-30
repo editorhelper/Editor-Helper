@@ -1,0 +1,80 @@
+# cargo-deny: уязвимости, лицензии, источники и запрещённые зависимости.
+#   cargo-deny check advisories bans licenses sources
+
+[graph]
+all-features = false
+
+[advisories]
+# Уязвимости — ошибка; «unmaintained» — предупреждения (пересматриваются вручную)
+# «unmaintained» не уязвимость: такие пакеты показываются при ручном обзоре (cargo audit)
+unmaintained = "none"
+yanked = "deny"
+ignore = [
+    # crypto-bigint 0.5 (через p256 0.13): неравномерное время операций. Подпись ECDSA
+    # выполняется только у владельца (подпись релизов) и на сервере при выдаче
+    # политики; секретные операции не запускаются по запросу постороннего в объёме,
+    # нужном для атаки по времени. Исправлено в 0.7 (p256 0.14) — переход отдельной задачей.
+    { id = "RUSTSEC-2026-0387", reason = "p256 0.13; подпись не вызывается атакующим массово" },
+]
+
+[licenses]
+# Разрешительные лицензии, совместимые с любой открытой лицензией проекта
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "CDLA-Permissive-2.0",
+    "bzip2-1.0.6",
+    "0BSD",
+    "Unlicense",
+    "NCSA",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "LicenseRef-Slint-Royalty-free-2.0",
+    "LicenseRef-Slint-Software-3.0",
+    "LicenseRef-UFL-1.0",
+]
+confidence-threshold = 0.9
+exceptions = [
+    # UnRAR: собственная лицензия RARLAB (распаковка разрешена, создание RAR — нет)
+    { allow = ["LicenseRef-UnRAR"], crate = "unrar_sys" },
+    { allow = ["LicenseRef-UnRAR"], crate = "unrar" },
+]
+
+[[licenses.clarify]]
+crate = "unrar_sys"
+expression = "LicenseRef-UnRAR"
+license-files = []
+
+[[licenses.clarify]]
+crate = "unrar"
+expression = "LicenseRef-UnRAR"
+license-files = []
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # OpenSSL не нужен: TLS — rustls
+    { crate = "openssl-sys", reason = "TLS через rustls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

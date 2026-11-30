@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Ядро света со звёздными лучами и ореолом: правдоподобное свечение -->
+  <defs>
+    <radialGradient id="halo"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.3" stop-color="#fff" stop-opacity="0.5"/><stop offset="0.7" stop-color="#fff" stop-opacity="0.14"/><stop offset="1" stop-color="#fff" stop-opacity="0.02"/></radialGradient>
+    <filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <circle cx="256" cy="256" r="200" fill="url(#halo)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#fff" stroke-width="4" opacity="0.4"/>
+  <path d="M256 6 C 270 196, 316 242, 506 256 C 316 270, 270 316, 256 506 C 242 316, 196 270, 6 256 C 196 242, 242 196, 256 6 Z" fill="#fff" filter="url(#b)" opacity="0.7"/>
+  <path d="M256 6 C 274 190, 322 238, 506 256 C 322 274, 274 322, 256 506 C 238 322, 190 274, 6 256 C 190 238, 238 190, 256 6 Z" fill="#fff"/>
+  <circle cx="256" cy="256" r="64" fill="#fff"/>
+</svg>

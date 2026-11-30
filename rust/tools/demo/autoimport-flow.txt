@@ -1,0 +1,31 @@
+note владелец: раздел «Автоимпорт» в админ-панели (стенд с копией каталога и реальным каналом)
+login Хозяин
+waitfor Админ-панель
+click Админ-панель
+waitfor Автоимпорт из канала
+waitfor Проверить новые файлы
+expect Карточек создано
+expect Репаков
+expect На проверку
+snap 30-autoimport
+click ~Ресурсы (
+waitfor Скрыть ресурсы
+expect Не импортируется
+expect ElementLicense.license
+snap 31-autoimport-items
+click Скрыть ресурсы
+gone Скрыть ресурсы
+click ~Ресурсы (
+waitfor Скрыть ресурсы
+scroll Разобрать заново -900
+snap 32-autoimport-items-scrolled
+scroll Разобрать заново -900
+scroll Разобрать заново -900
+expect Adobe Media Encoder
+snap 33-autoimport-items-scrolled-more
+click Карточка
+waitfor Сохранить
+snap 34-autoimport-card
+scroll Название * -900
+snap 35-autoimport-card-versions
+note готово

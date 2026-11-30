@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Стопка слоёв и линии скорости: быстрое создание слоёв в After Effects -->
+  <g stroke-linejoin="round">
+    <polygon points="196,330 356,262 476,322 316,390" fill="#3c3c3c" stroke="#9a9a9a" stroke-width="6"/>
+    <polygon points="196,262 356,194 476,254 316,322" fill="#7a7a7a" stroke="#d0d0d0" stroke-width="6"/>
+    <polygon points="196,194 356,126 476,186 316,254" fill="#ffffff" stroke="#ffffff" stroke-width="6"/>
+  </g>
+  <g stroke="#fff" stroke-linecap="round">
+    <line x1="40" y1="196" x2="160" y2="196" stroke-width="16"/>
+    <line x1="72" y1="262" x2="160" y2="262" stroke-width="16" opacity="0.75"/>
+    <line x1="104" y1="328" x2="160" y2="328" stroke-width="16" opacity="0.5"/>
+  </g>
+</svg>

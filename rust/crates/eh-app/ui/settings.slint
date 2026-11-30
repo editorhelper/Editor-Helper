@@ -1,0 +1,207 @@
+// Настройки: язык, установка и загрузки (автозапуск установщика, папка, кэш), работа в фоне,
+// обновления, о программе.
+// Раздела «Оформление» нет: у приложения один фирменный вид (анимации выключает только
+// системное «уменьшить движение» Windows).
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { PrimaryButton, GlassButton, Radio, Toggle, PageHeader, SectionHeader, SlimProgress, Spinner, Glyph } from "widgets.slint";
+import { SettingsData, UpdateState } from "types.slint";
+
+// Блок настроек. При открытии страницы блоки проявляются и поднимаются один за другим.
+component SettingsCard inherits Rectangle {
+    in property <int> order;
+    property <bool> shown: false;
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.base; delay: Theme.motion ? root.order * 45ms + 40ms : 0ms; easing: Motion.standard; }
+    background: Theme.card-surface;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    border-radius: 14px;
+    preferred-height: inner.preferred-height;
+    min-height: inner.min-height;
+    inner := VerticalLayout {
+        padding: 22px;
+        spacing: 0;
+        @children
+    }
+}
+
+component Caption inherits Text {
+    font-size: 13px;
+    color: Theme.text-secondary;
+    wrap: word-wrap;
+}
+
+component Muted inherits Text {
+    font-size: 12px;
+    color: Theme.text-muted;
+    wrap: word-wrap;
+}
+
+export component SettingsPage inherits VerticalLayout {
+    in property <SettingsData> data;
+    in property <UpdateState> update;
+    in property <string> version;
+    callback language(string);
+    callback choose-folder();
+    callback clear-cache();
+    callback close-to-tray(bool);
+    callback auto-launch(bool);
+    callback check-updates();
+    callback install-update();
+    callback cancel-update();
+    callback open-release(string);
+    callback open-data-folder();
+    // Поддержка: техническая информация уходит только с согласия (переключатель выключен
+    callback open-support();
+
+    spacing: 0;
+    PageHeader { title: @tr("Settings"); subtitle: @tr("Configure Editor Helper"); }
+
+    SectionHeader { text: @tr("Language"); }
+    Rectangle { height: 14px; }
+    SettingsCard {
+        order: 0;
+        Caption { text: @tr("Interface language"); }
+        Rectangle { height: 10px; }
+        Radio { text: "English"; checked: root.data.language != "ru"; clicked => { root.language("en"); } }
+        Rectangle { height: 8px; }
+        Radio { text: "Русский"; checked: root.data.language == "ru"; clicked => { root.language("ru"); } }
+    }
+    Rectangle { height: 28px; }
+
+    SectionHeader { text: @tr("Installation & Downloads"); }
+    Rectangle { height: 14px; }
+    SettingsCard {
+        order: 1;
+        Toggle {
+            text: @tr("Open the installer automatically after downloading");
+            hint: @tr("Off: when a download finishes, Editor Helper asks “Install / Later”. On: a file that matches the server-verified copy opens its installer right away. Windows UAC and SmartScreen still ask as usual.");
+            checked: root.data.auto-launch;
+            toggled(v) => { root.auto-launch(v); }
+        }
+        Rectangle { height: 20px; }
+        Caption { text: @tr("Currently downloading to:"); }
+        Rectangle { height: 6px; }
+        Muted { text: root.data.download-folder; }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            alignment: start;
+            GlassButton { text: @tr("Change Folder"); clicked => { root.choose-folder(); } }
+        }
+        Rectangle { height: 20px; }
+        Caption { text: @tr("Program installers"); }
+        Rectangle { height: 4px; }
+        Muted { text: @tr("Installers are deleted after the program is installed, unfinished ones after 3 days."); }
+        Rectangle { height: 6px; }
+        Muted { text: root.data.cache-text; }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            alignment: start;
+            GlassButton { text: @tr("Delete now"); enabled: !root.data.cache-empty; clicked => { root.clear-cache(); } }
+        }
+    }
+    Rectangle { height: 28px; }
+
+    SectionHeader { text: @tr("Background"); }
+    Rectangle { height: 14px; }
+    SettingsCard {
+        order: 2;
+        Toggle {
+            text: @tr("Close to the tray");
+            hint: @tr("The window hides to the tray: downloads continue and updates are checked every 10 minutes. To quit, use “Exit” in the tray icon menu.");
+            checked: root.data.close-to-tray;
+            toggled(v) => { root.close-to-tray(v); }
+        }
+    }
+    Rectangle { height: 28px; }
+
+    SectionHeader { text: @tr("Updates"); }
+    Rectangle { height: 14px; }
+    SettingsCard {
+        order: 3;
+        if !root.update.signed-in: Caption { text: @tr("Updates are checked through the catalog server. Sign in to check and install updates."); }
+        if root.update.signed-in: VerticalLayout {
+            spacing: 0;
+            Caption { text: root.update.status; }
+            if root.update.detail != "": VerticalLayout {
+                padding-top: 6px;
+                Muted { text: root.update.detail; }
+            }
+            if root.update.available && root.update.notes != "": VerticalLayout {
+                padding-top: 14px;
+                spacing: 6px;
+                Text { text: @tr("What's new"); font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                Rectangle {
+                    background: Theme.glass;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+                    max-height: 220px;
+                    clip: true;
+                    VerticalLayout {
+                        padding: 14px;
+                        Text { text: root.update.notes; font-size: 12.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                    }
+                }
+            }
+            if root.update.downloading: VerticalLayout {
+                padding-top: 14px;
+                SlimProgress { value: root.update.progress; indeterminate: root.update.progress <= 0; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                padding-top: 16px;
+                if root.update.available && !root.update.downloading: PrimaryButton { text: @tr("Update now"); clicked => { root.install-update(); } }
+                if root.update.downloading: GlassButton { text: @tr("Cancel"); clicked => { root.cancel-update(); } }
+                if !root.update.downloading: GlassButton {
+                    text: @tr("Check for updates");
+                    icon: Icons.refresh;
+                    enabled: !root.update.busy;
+                    clicked => { root.check-updates(); }
+                }
+                if root.update.release-url != "": GlassButton { text: @tr("Open release page"); clicked => { root.open-release(root.update.release-url); } }
+                if root.update.busy && !root.update.downloading: Spinner { size: 16px; tint: Theme.text-secondary; }
+            }
+        }
+    }
+    Rectangle { height: 28px; }
+
+    SectionHeader { text: @tr("Support"); }
+    Rectangle { height: 14px; }
+    SettingsCard {
+        order: 4;
+        Caption { text: @tr("Write directly to our official support account. Export logs from the console if you need to attach diagnostics."); }
+        Rectangle { height: 14px; }
+        GlassButton { text: @tr("Write to support"); clicked => { root.open-support(); } }
+
+    }
+    Rectangle { height: 28px; }
+
+    SectionHeader { text: @tr("About"); }
+    Rectangle { height: 14px; }
+    SettingsCard {
+        order: 5;
+        Muted { text: "Editor Helper v" + root.version; }
+        Rectangle { height: 6px; }
+        Text {
+            text: @tr("Editor Helper works offline: the catalog, your library and settings are stored locally. The server connection is optional and adds account features when available.");
+            font-size: 12.5px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 10px; }
+        Muted { text: @tr("Catalog: {}", root.data.catalog-source); }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            alignment: start;
+            GlassButton { small: true; icon: Icons.folder; text: @tr("Open data folder"); clicked => { root.open-data-folder(); } }
+        }
+        Rectangle { height: 14px; }
+        // Условие бесплатной лицензии Slint (Royalty-free 2.0): упоминание в разделе «О программе»
+        Muted { text: @tr("Interface made with Slint (slint.dev)."); }
+    }
+    Rectangle { height: 40px; }
+}

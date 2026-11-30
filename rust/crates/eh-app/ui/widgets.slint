@@ -1,0 +1,731 @@
+// Элементы управления в стиле приложения: стеклянные поверхности, белый акцент.
+// Движение — только из системы Motion (theme.slint): одинаковый ритм во всём приложении.
+
+import { Theme, Icons, Motion } from "theme.slint";
+
+// Значок из шрифта Segoe MDL2 Assets
+export component Glyph inherits Text {
+    font-family: Theme.icons;
+    font-size: 15px;
+    color: Theme.text-secondary;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+    accessible-role: none;
+}
+
+// Пункт бокового меню. Подсветку выбранного раздела рисует общий индикатор бокового
+// меню (он переезжает между пунктами), здесь — только наведение, нажатие и текст.
+export component NavButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    // Пункт можно скрыть, не выкидывая из раскладки (админка): высота уходит в ноль
+    in property <bool> shown: true;
+    callback clicked;
+
+    height: root.shown ? 42px : 0;
+    visible: root.shown;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    property <bool> hot: touch.has-hover && root.enabled && !root.active;
+    body := Rectangle {
+        x: 3px;
+        y: 2px;
+        width: parent.width - 3px;
+        height: parent.height - 4px;
+        border-radius: 10px;
+        border-width: 1px;
+        background: root.hot ? (touch.pressed ? Theme.glass-hover : Theme.glass) : transparent;
+        border-color: root.hot ? Theme.glass-border : transparent;
+        animate background, border-color { duration: Motion.fast; easing: Motion.standard; }
+
+        HorizontalLayout {
+            // Текст чуть уходит вправо при наведении и на выбранном пункте: указывает фокус,
+            // не меняя раскладку
+            padding-left: 12px + (root.active ? 2px : root.hot ? 1px : 0);
+            animate padding-left { duration: Motion.emphasized; easing: Motion.soft-spring; }
+            padding-right: 12px;
+            spacing: 0;
+            Glyph {
+                width: 24px;
+                horizontal-alignment: left;
+                text: root.icon;
+                color: label.color;
+            }
+            label := Text {
+                text: root.text;
+                vertical-alignment: center;
+                font-size: 13px;
+                font-weight: root.active ? 600 : 500;
+                color: !root.enabled ? Theme.text-muted : root.active || touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                animate color { duration: Motion.fast; easing: Motion.standard; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+// Заголовок группы бокового меню: по одной линии со значками пунктов
+export component NavHeader inherits Rectangle {
+    in property <string> text;
+    height: 34px;
+    Text {
+        x: 15px;
+        y: 0;
+        width: parent.width - 15px;
+        height: parent.height - 3px;
+        text: root.text;
+        color: Theme.text-muted;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.6px;
+        vertical-alignment: bottom;
+    }
+}
+
+export component NavSeparator inherits Rectangle {
+    height: 21px;
+    Rectangle {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+// Кнопки окна: монохромные, закрытие без красного
+export component CaptionButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    callback clicked;
+    width: 44px;
+    height: 32px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.caption-active : touch.has-hover ? Theme.caption-hover : transparent;
+    animate background { duration: touch.pressed ? Motion.micro : Motion.fast; easing: Motion.standard; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Glyph {
+        text: root.icon;
+        font-size: 11px;
+        color: touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Motion.fast; easing: Motion.standard; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Индикатор загрузки: дуга вращается и плавно меняет длину — живее, чем жёсткий круг
+export component Spinner inherits Rectangle {
+    in property <length> size: 18px;
+    in property <color> tint: Theme.text-primary;
+    in property <length> stroke: 1.8px;
+    width: root.size;
+    height: root.size;
+    // Время — от общих часов (Theme.clock): animation-tick() перерисовывал бы окно с частотой
+    // монитора даже в фоне, пока виден индикатор (например, всю долгую загрузку установки)
+    property <float> turn: Theme.motion ? Theme.clock / 1100ms : 0;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 8 1.2 A 6.8 6.8 0 1 1 1.2 8";
+        stroke: root.tint;
+        stroke-width: root.stroke;
+        stroke-line-cap: round;
+        fill: transparent;
+        transform-rotation: root.turn * 360deg;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+    }
+}
+
+// Общая основа текстовых кнопок: одна реализация состояний и три фиксированные высоты.
+//   small — 30px (в списках и формах), обычная — 36px (как поля ввода), large — 40px
+//   (главные действия страницы). Ширина — по содержимому, но не меньше min-width.
+// Движение: наведение проявляет подложку; нажатие сжимает кнопку на 3% за 90 мс, после
+// отпускания она возвращается пружиной; смена подписи («Установить» → «Переустановить»)
+// проявляет новый текст с лёгким подъёмом, без скачка размера; загрузка меняет текст на
+// индикатор без смены высоты; фокус с клавиатуры — мягкое кольцо.
+export component ButtonBase inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> loading;
+    in property <bool> small;
+    in property <bool> large;
+    in property <bool> primary;
+    in property <length> font-size: root.small ? 12.5px : 13px;
+    in property <length> pad-x: root.large ? 20px : root.small ? 14px : 18px;
+    // Метка после подписи (роль аккаунта): монохромный SVG-знак и короткий текст
+    in property <string> badge;
+    in property <image> badge-icon;
+    callback clicked;
+
+    property <bool> active: root.enabled && !root.loading;
+    property <bool> down: root.active && touch.pressed;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: root.large ? 40px : root.small ? 30px : 36px;
+    border-radius: 10px;
+    border-width: root.primary ? 0 : 1px;
+    background: root.primary ? (root.active ? Theme.accent-gradient : Theme.glass) : (root.active ? Theme.glass : transparent);
+    border-color: root.active ? Theme.glass-border : Theme.divider;
+    animate border-color { duration: Motion.fast; easing: Motion.standard; }
+    transform-scale: root.down ? 0.97 : 1;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    animate transform-scale { duration: root.down ? Motion.micro : Motion.emphasized; easing: root.down ? Motion.standard : Motion.spring; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.active;
+    accessible-action-default => { if (root.active) { root.clicked(); } }
+
+    // Наведение и нажатие — слои поверх фона: размер и положение кнопки не меняются
+    Rectangle {
+        border-radius: 10px;
+        border-width: root.primary ? 0 : 1px;
+        background: root.primary ? Theme.accent-gradient-hover : Theme.primary-hover;
+        border-color: Theme.primary-hover-border;
+        opacity: root.active && touch.has-hover && !root.down ? 1 : 0;
+        animate opacity { duration: touch.has-hover ? Motion.fast : Motion.base; easing: Motion.standard; }
+    }
+    Rectangle {
+        border-radius: 10px;
+        border-width: root.primary ? 0 : 1px;
+        background: root.primary ? Theme.accent : Theme.glass-pressed;
+        border-color: Theme.glass-border-bright;
+        opacity: root.down ? 1 : 0;
+        animate opacity { duration: root.down ? Motion.micro : Motion.base; easing: Motion.standard; }
+    }
+    // Кольцо фокуса с клавиатуры
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 13px;
+        border-width: 1px;
+        border-color: Theme.primary-border;
+        opacity: fs.has-focus ? 1 : 0;
+        animate opacity { duration: Motion.base; easing: Motion.standard; }
+    }
+
+    // Смена подписи: новый текст проявляется и приподнимается на 3px
+    property <float> label-in: 1;
+    animate label-in { duration: Motion.emphasized; easing: Motion.enter; }
+    changed text => {
+        root.label-in = 0;
+        swap.running = true;
+    }
+    swap := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.label-in = 1;
+        }
+    }
+    property <float> busy-in: root.loading ? 1 : 0;
+    animate busy-in { duration: Motion.base; easing: Motion.standard; }
+
+    HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        spacing: 8px;
+        alignment: center;
+        if root.loading: VerticalLayout {
+            alignment: center;
+            Spinner { size: 13px; stroke: 1.6px; tint: root.primary ? Theme.on-accent : Theme.text-primary; opacity: root.busy-in; }
+        }
+        if !root.loading && root.icon != "": Glyph {
+            text: root.icon;
+            font-size: 12px;
+            color: !root.enabled ? Theme.text-muted : root.primary ? Theme.on-accent : Theme.text-primary;
+        }
+        if root.text != "": Rectangle {
+            // Обёртка держит место текста, сам текст двигается внутри без влияния на раскладку
+            min-width: label.min-width;
+            preferred-width: label.preferred-width;
+            label := Text {
+                y: (1 - root.label-in) * 3px;
+                width: parent.width;
+                height: parent.height;
+                opacity: (0.25 + 0.75 * root.label-in) * (root.loading ? 0.7 : 1);
+                text: root.text;
+                font-size: root.font-size;
+                font-weight: 600;
+                color: !root.enabled ? Theme.text-muted : root.primary ? Theme.on-accent : Theme.text-primary;
+                animate color { duration: Motion.fast; easing: Motion.standard; }
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+        if root.badge != "": HorizontalLayout {
+            spacing: 6px;
+            Rectangle { width: 1px; height: 12px; y: (parent.height - 12px) / 2; background: Theme.divider; }
+            Rectangle { width: 2px; }
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    source: root.badge-icon;
+                    width: 13px;
+                    height: 13px;
+                    colorize: !root.enabled ? Theme.text-muted : Theme.text-secondary;
+                    accessible-role: none;
+                }
+            }
+            Text {
+                text: root.badge;
+                font-size: 10.5px;
+                font-weight: 600;
+                letter-spacing: 0.6px;
+                color: !root.enabled ? Theme.text-muted : Theme.text-secondary;
+                vertical-alignment: center;
+            }
+        }
+    }
+    touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: root.active ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    // Фокус только с клавиатуры: иначе FocusScope забирает первое нажатие мыши себе
+    // и TouchArea под ним не получает клика (кнопка срабатывала со второго раза)
+    fs := FocusScope {
+        enabled: root.active;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            reject
+        }
+    }
+}
+
+// Основная кнопка: белый градиент, тёмный текст
+export component PrimaryButton inherits ButtonBase {
+    primary: true;
+}
+
+// Второстепенная стеклянная кнопка
+export component GlassButton inherits ButtonBase {
+    primary: false;
+}
+
+// Квадратная стеклянная кнопка со значком (избранное, действия в списках).
+// Переключение (избранное) — значок пружинит: короткое увеличение и возврат.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> toggled;
+    in property <length> size: 34px;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: 9px;
+    border-width: 1px;
+    property <bool> down: touch.pressed && root.enabled;
+    background: root.down ? Theme.glass-pressed : touch.has-hover && root.enabled ? Theme.primary-hover : Theme.glass;
+    border-color: touch.has-hover && root.enabled ? Theme.primary-hover-border : root.toggled ? Theme.glass-border-bright : Theme.glass-border;
+    animate background, border-color { duration: root.down ? Motion.micro : Motion.fast; easing: Motion.standard; }
+    transform-scale: root.down ? 0.94 : 1;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    animate transform-scale { duration: root.down ? Motion.micro : Motion.emphasized; easing: root.down ? Motion.standard : Motion.spring; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    property <float> pop: 1;
+    animate pop { duration: Motion.emphasized; easing: Motion.spring; }
+    changed toggled => {
+        root.pop = 1.28;
+        settle.running = true;
+    }
+    settle := Timer {
+        interval: 90ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.pop = 1;
+        }
+    }
+    Glyph {
+        text: root.icon;
+        font-size: 13px;
+        color: !root.enabled ? Theme.text-muted : root.toggled || touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Motion.fast; easing: Motion.standard; }
+        transform-scale: root.pop;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+    }
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+// Метка на карточке: «Program», «Установлено». Появление новой метки — мягкое проявление.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> bright;
+    height: 22px;
+    // Длинная метка не выталкивает соседние за край карточки
+    max-width: 230px;
+    border-radius: 11px;
+    border-width: 1px;
+    background: root.bright ? #FFFFFF14 : Theme.glass;
+    border-color: root.bright ? Theme.glass-border-bright : Theme.glass-border;
+    property <bool> shown: false;
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.base; easing: Motion.standard; }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: root.bright ? 600 : 500;
+            color: root.bright ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Стеклянная панель (блоки настроек, плитки главной)
+export component GlassCard inherits Rectangle {
+    in property <bool> hoverable;
+    in property <bool> hovered;
+    background: root.hovered && root.hoverable ? Theme.card-surface-hover : Theme.card-surface;
+    border-color: root.hovered && root.hoverable ? Theme.glass-border-bright : Theme.card-border-rest;
+    border-width: 1px;
+    border-radius: 14px;
+    animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+}
+
+// Поле поиска: при фокусе рамка светлеет, вокруг проявляется мягкое кольцо, значок
+// становится ярче; кнопка очистки появляется с проявлением.
+export component SearchBox inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> clear-label;
+    callback edited(string);
+    callback escape();
+    height: 40px;
+    border-radius: 10px;
+    border-width: 1px;
+    property <bool> focused: input.has-focus;
+    background: root.focused ? #FFFFFF10 : Theme.glass;
+    border-color: root.focused ? Theme.glass-border-bright : touch.has-hover ? Theme.check-border : Theme.input-border;
+    animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+    forward-focus: input;
+
+    Rectangle {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: #FFFFFF1C;
+        opacity: root.focused ? 1 : 0;
+        animate opacity { duration: Motion.emphasized; easing: Motion.enter; }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 10px;
+        Glyph {
+            text: Icons.search;
+            font-size: 13px;
+            width: 14px;
+            color: root.focused ? Theme.text-primary : Theme.text-muted;
+            animate color { duration: Motion.base; easing: Motion.standard; }
+        }
+        Rectangle {
+            input := TextInput {
+                text <=> root.text;
+                color: Theme.text-primary;
+                font-size: 13px;
+                vertical-alignment: center;
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.text-primary;
+                single-line: true;
+                accessible-label: root.placeholder;
+                edited => { root.edited(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) { root.escape(); return accept; }
+                    reject
+                }
+            }
+            Text {
+                text: root.placeholder;
+                color: Theme.text-muted;
+                font-size: 13px;
+                vertical-alignment: center;
+                x: root.focused ? 3px : 0;
+                animate x { duration: Motion.emphasized; easing: Motion.enter; }
+                visible: root.text == "";
+            }
+        }
+        if root.text != "": VerticalLayout {
+            alignment: center;
+            property <bool> shown: false;
+            // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+            opacity: shown ? 1 : 0;
+            animate opacity { duration: Motion.fast; easing: Motion.standard; }
+            CaptionButton {
+                icon: Icons.close;
+                label: root.clear-label;
+                width: 30px;
+                height: 28px;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                    input.focus();
+                }
+            }
+        }
+    }
+}
+
+// Тонкая полоса прогресса. Заполнение «догоняет» новое значение плавно (новые значения
+// приходят рывками — полоса нет); неизвестный прогресс — спокойная волна, которая
+// разгоняется и тормозит, без механического бега.
+export component SlimProgress inherits Rectangle {
+    in property <float> value;        // 0..1
+    in property <bool> indeterminate;
+    height: 4px;
+    border-radius: 2px;
+    background: #FFFFFF14;
+    clip: true;
+    property <float> shown-value: max(0, min(1, root.value));
+    animate shown-value { duration: Theme.motion ? 420ms : 0ms; easing: Motion.glide; }
+    if !root.indeterminate: Rectangle {
+        x: 0;
+        width: parent.width * root.shown-value;
+        border-radius: 2px;
+        background: Theme.accent-gradient;
+        // Блик на кромке заполнения: показывает, что процесс жив
+        Rectangle {
+            x: parent.width - self.width;
+            width: min(36px, parent.width);
+            background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFFAA 100%);
+            opacity: Theme.motion && root.shown-value < 0.999 ? 0.55 : 0;
+        }
+    }
+    if root.indeterminate: Rectangle {
+        // Общие часы, как у Spinner: идут с частотой фона и стоят, пока окно свёрнуто
+        property <float> phase: Theme.motion ? (Theme.clock / 1.7s) - floor(Theme.clock / 1.7s) : 0.35;
+        // Положение по синусу: волна разгоняется в середине и замедляется у краёв
+        property <float> eased: (1 - cos(self.phase * 180deg)) / 2;
+        width: parent.width * 0.38;
+        x: -self.width + self.eased * (parent.width + self.width);
+        border-radius: 2px;
+        background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFFE6 45%, #FFFFFFE6 55%, #FFFFFF00 100%);
+    }
+}
+
+// Переключатель-радиокнопка: точка выбора появляется пружиной
+export component Radio inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback clicked;
+    height: 26px;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        VerticalLayout { alignment: center; Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: root.checked || touch.has-hover ? Theme.text-primary : Theme.check-border;
+            animate border-color { duration: Motion.fast; easing: Motion.standard; }
+            background: touch.pressed ? Theme.glass-hover : Theme.glass;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.text-primary;
+                opacity: root.checked ? 1 : 0;
+                transform-scale: root.checked ? 1 : 0.3;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                animate opacity { duration: Motion.fast; easing: Motion.standard; }
+                animate transform-scale { duration: Motion.emphasized; easing: Motion.spring; }
+            }
+        } }
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Переключатель вкл/выкл: бегунок переезжает пружиной, при нажатии вытягивается
+export component Toggle inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    // Подсказка — путь без пробелов: переносить в любом месте, иначе он раздвинет строку
+    in property <bool> hint-is-path;
+    in property <bool> checked;
+    callback toggled(bool);
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-action-default => { root.toggled(!root.checked); }
+    min-height: layout.preferred-height;
+    layout := HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.text;
+                font-size: 13px;
+                color: Theme.text-primary;
+            }
+            if root.hint != "": Text {
+                text: root.hint;
+                font-size: 11.5px;
+                color: Theme.text-muted;
+                wrap: root.hint-is-path ? char-wrap : word-wrap;
+            }
+        }
+        VerticalLayout { alignment: center; track := Rectangle {
+            width: 40px;
+            height: 22px;
+            border-radius: 11px;
+            border-width: 1px;
+            background: root.checked ? Theme.accent : touch.has-hover ? #FFFFFF14 : Theme.glass;
+            border-color: root.checked ? Theme.accent : Theme.check-border;
+            animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+            Rectangle {
+                property <length> w: touch.pressed ? 18px : 14px;
+                animate w { duration: Motion.fast; easing: Motion.standard; }
+                width: self.w;
+                height: 14px;
+                y: 3px;
+                x: root.checked ? parent.width - self.w - 4px : 3px;
+                border-radius: 7px;
+                background: root.checked ? Theme.on-accent : Theme.text-secondary;
+                animate x { duration: Motion.emphasized; easing: Motion.soft-spring; }
+                animate background { duration: Motion.base; easing: Motion.standard; }
+            }
+        } }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// Однострочное поле ввода (форма админки, вход): фокус — светлая рамка и мягкое кольцо
+export component GlassInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    // Подпись поля для экранного диктора (обычно текст FieldLabel над полем)
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> multiline;
+    in property <InputType> input-type: InputType.text;
+    callback edited(string);
+    callback accepted();
+    min-height: root.multiline ? 90px : 36px;
+    border-radius: 9px;
+    border-width: 1px;
+    background: input.has-focus ? #FFFFFF10 : Theme.glass;
+    border-color: input.has-focus ? Theme.glass-border-bright : touch.has-hover ? Theme.check-border : Theme.input-border;
+    animate background, border-color { duration: Motion.base; easing: Motion.standard; }
+    forward-focus: input;
+    clip: true;
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    input := TextInput {
+        x: 12px;
+        y: root.multiline ? 9px : 0;
+        width: parent.width - 24px;
+        height: root.multiline ? parent.height - 18px : parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        color: root.enabled ? Theme.text-primary : Theme.text-secondary;
+        font-size: 13px;
+        vertical-alignment: root.multiline ? top : center;
+        single-line: !root.multiline;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        input-type: root.input-type;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: Theme.text-primary;
+        accessible-label: root.label != "" ? root.label : root.placeholder;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+    Text {
+        x: 12px + (input.has-focus ? 2px : 0);
+        animate x { duration: Motion.emphasized; easing: Motion.enter; }
+        y: root.multiline ? 9px : 0;
+        height: root.multiline ? self.preferred-height : parent.height;
+        text: root.placeholder;
+        color: Theme.text-muted;
+        font-size: 13px;
+        vertical-alignment: center;
+        visible: root.text == "";
+    }
+}
+
+// Заголовок страницы: крупный светлый заголовок и подпись. Входит первым в каскаде страницы.
+export component PageHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 6px;
+    padding-bottom: 26px;
+    Text {
+        text: root.title;
+        font-size: 30px;
+        font-weight: 300;
+        color: Theme.text-primary;
+        accessible-role: text;
+    }
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        font-size: 13px;
+        color: Theme.text-secondary;
+    }
+}
+
+export component SectionHeader inherits Text {
+    font-size: 17px;
+    font-weight: 600;
+    color: Theme.text-primary;
+}

@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor Helper — Admin</title>
+<style>
+  :root {
+    --bg: #060606;
+    --panel: #0B0B0B;
+    --panel-2: #121212;
+    --line: #232323;
+    --line-soft: #1A1A1A;
+    --text: #F2F2F2;
+    --text-2: #A6A6A6;
+    --text-3: #666666;
+    --accent: #FFFFFF;
+    --error: #D96A6A;
+    --ok: #8FBF8F;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 "Segoe UI", sans-serif;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 24px; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; background: rgba(6,6,6,.92); backdrop-filter: blur(8px); z-index: 10;
+  }
+  header h1 { font-size: 16px; font-weight: 600; letter-spacing: .3px; }
+  header .sub { color: var(--text-3); font-size: 12px; margin-top: 2px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 20px; margin-bottom: 20px;
+  }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--text-2); margin-bottom: 14px; }
+
+  label { display: block; font-size: 12px; color: var(--text-2); margin: 12px 0 4px; }
+  input[type=text], input[type=password], input[type=url], select, textarea {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+    font: inherit; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: #3A3A3A; }
+  textarea { resize: vertical; min-height: 70px; }
+
+  button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: #3A3A3A; background: #161616; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #DDD; }
+  button.danger:hover:not(:disabled) { border-color: var(--error); color: var(--error); }
+
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 180px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  .msg { margin-top: 10px; font-size: 13px; min-height: 18px; }
+  .msg.err { color: var(--error); }
+  .msg.ok { color: var(--ok); }
+  .hint { color: var(--text-3); font-size: 12px; margin-top: 4px; }
+
+  #userAccessDialog {
+    margin: auto; inset: 0; width: min(860px, calc(100vw - 32px)); max-height: 85vh;
+    padding: 24px; overflow: auto; color-scheme: dark;
+    background: var(--panel); color: var(--text); border: 1px solid #444; border-radius: 14px;
+  }
+  #userAccessDialog::backdrop { background: rgba(0,0,0,.72); }
+  #userAccessDialog .row { align-items: center; margin-bottom: 12px; }
+  #userAccessDialog h2 { margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  #userAccessDialog h3 { margin: 20px 0 8px; font-size: 14px; }
+  #userAccessDialog input:not([type=checkbox]) {
+    width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--panel-2); color: var(--text); font: inherit;
+  }
+  #userAccessDialog input:focus { outline: none; border-color: #555; }
+  #userAccessDialog button { min-height: 36px; }
+  #userAccessDialog > button { margin-top: 10px; }
+  #userAccessDialog #closeUserAccess { min-width: 0; }
+  #userAccessDialog pre {
+    max-width: 100%; padding: 10px; overflow-wrap: anywhere;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
+    font: 12px/1.6 Consolas, monospace;
+  }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-3); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:hover td { background: #0D0D0D; }
+  .tag {
+    display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 10px;
+    border: 1px solid var(--line); color: var(--text-2);
+  }
+  .tag.published { color: var(--ok); border-color: #2E4430; }
+  .tag.draft { color: var(--text-3); }
+  .tag.warn { color: #D9B36A; border-color: #443A26; }
+
+  .card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .card-actions button { padding: 5px 10px; font-size: 12px; }
+
+  .doc-picker { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; }
+  .doc {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-bottom: 1px solid var(--line-soft); cursor: pointer;
+  }
+  .doc:last-child { border-bottom: none; }
+  .doc:hover { background: #101010; }
+  .doc.selected { background: #151515; outline: 1px solid #3A3A3A; }
+  .doc .name { font-weight: 500; }
+  .doc .meta { color: var(--text-3); font-size: 12px; }
+
+  #login { max-width: 380px; margin: 12vh auto; }
+  .hidden { display: none !important; }
+  .status-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
+  .dot.on { background: var(--ok); }
+  .dot.off { background: var(--error); }
+
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+    padding: 10px 18px; border-radius: 8px; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+    max-width: 80vw; z-index: 100;
+  }
+  #toast.show { opacity: 1; }
+  #toast.err { border-color: var(--error); }
+</style>
+</head>
+<body>
+
+<div id="login" class="panel hidden">
+  <h2>Вход в Admin</h2>
+  <div class="hint" style="margin-bottom:12px">Войдите через Telegram как владелец: бот пришлёт кнопку подтверждения.</div>
+  <div><button class="primary" id="tgLoginBtn">Войти через Telegram</button> <button id="tgCancelBtn" class="hidden">Отмена</button></div>
+  <div id="legacyLogin" class="hidden">
+  <label for="token" style="margin-top:20px">Токен администратора (только режим разработки)</label>
+  <input type="password" id="token" autocomplete="current-password">
+  <div class="hint">Токен лежит на сервере в server-data/admin-token.txt</div>
+  <div style="margin-top:16px"><button id="loginBtn">Войти по токену</button></div>
+  </div>
+  <div class="msg" id="loginMsg"></div>
+</div>
+
+<div id="app" class="hidden">
+<header>
+  <div>
+    <h1>Editor Helper — Admin</h1>
+    <div class="sub">Каталог ресурсов · Telegram-хранилище</div>
+  </div>
+  <div class="row" style="flex:none;gap:12px">
+    <div class="status-line"><span class="dot" id="tgDot"></span><span id="tgStatus">Telegram: проверка…</span></div>
+    <button id="newCardBtn" class="primary">Новая карточка</button>
+    <button id="logoutBtn">Выйти</button>
+  </div>
+</header>
+
+<main>
+  <div class="panel">
+    <h2>Карточки</h2>
+    <table>
+      <thead><tr><th>Название</th><th>Тип</th><th>Источник</th><th>Статус</th><th>Обновлено</th><th></th></tr></thead>
+      <tbody id="cards"></tbody>
+    </table>
+    <div class="msg" id="cardsMsg"></div>
+  </div>
+
+  <div class="panel hidden" id="trashPanel">
+    <h2>Корзина</h2>
+    <p style="color:var(--text-3);font-size:12px;margin:0 0 8px">Удалённые карточки хранятся здесь (последние 200). Восстановленная карточка возвращается в каталог как была.</p>
+    <table><tbody id="trash"></tbody></table>
+  </div>
+
+  <div class="panel">
+    <h2>Пользователи и бета-доступ</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" id="userSearch" placeholder="Поиск по имени или Telegram ID…">
+      <button id="userSearchBtn" style="flex:none">Найти</button>
+    </div>
+    <table>
+      <thead><tr><th>ID</th><th>Имя</th><th>Telegram</th><th>Роль</th><th>Бета</th><th>Доступ</th><th>Последний вход</th><th></th></tr></thead>
+      <tbody id="users"><tr><td colspan="8" class="hint">Нажмите «Найти» без запроса, чтобы показать всех (до 200).</td></tr></tbody>
+    </table>
+    <div class="msg" id="usersMsg"></div>
+    <dialog id="userAccessDialog">
+      <div class="row"><h2 id="accessUserTitle" style="flex:1">Доступ пользователя</h2><button id="closeUserAccess" style="flex:none">Закрыть</button></div>
+      <div id="accessCurrent" class="hint"></div>
+      <label>Статус</label><select id="accessStatus"><option value="Active">Разблокировать — Active</option><option value="Suspended">Временно ограничить — Suspended</option><option value="Banned">Заблокировать — Banned</option></select>
+      <label>Причина (сохраняется в аудите)</label><input id="accessReason" maxlength="500" placeholder="Причина ограничения">
+      <label>Окончание временного ограничения (местное время)</label><input id="accessUntil" type="datetime-local">
+      <button id="saveUserAccess">Применить статус и отозвать сессии</button>
+      <h3>Активные сессии</h3><pre id="accessSessions" style="white-space:pre-wrap"></pre><button id="revokeUserSessions">Отозвать все сессии</button>
+      <h3>История IP — до 30 дней</h3><pre id="accessIps" style="white-space:pre-wrap"></pre>
+      <h3>Дополнительная IP-политика</h3>
+      <p class="hint">Отдельное ограничение: общий IP, NAT или VPN может затронуть других пользователей. Бан аккаунта автоматически IP не блокирует.</p>
+      <label>IP или CIDR</label><input id="accessCidr" maxlength="64" placeholder="203.0.113.5 или 203.0.113.0/24">
+      <label>Причина IP-ограничения</label><input id="accessIpReason" maxlength="500">
+      <label>Срок IP-ограничения (необязательно)</label><input id="accessIpUntil" type="datetime-local">
+      <button id="previewIpAccess">Проверить последствия</button><pre id="accessIpImpact" style="white-space:pre-wrap"></pre>
+      <label><input id="accessIpConfirmed" type="checkbox" style="width:auto"> Последствия проверены; подтверждаю отдельную IP-блокировку</label>
+      <button id="saveIpAccess">Добавить IP-ограничение</button>
+      <h3>IP-правила</h3><div id="accessIpRules"></div><div id="accessUserMessage" class="msg"></div>
+    </dialog>
+    <div class="hint">Бета-доступ разрешает получение бета-обновлений приложения через /api/v1/updates/check. Выдаётся и отзывается только ролью Owner; правка поля пользователем на клиенте игнорируется сервером.</div>
+  </div>
+
+  <div class="panel" id="updatesPanel">
+    <h2>Управление обновлениями</h2>
+    <div class="row" style="margin-bottom:10px;align-items:center">
+      <select id="updChannel" style="flex:none;width:180px"><option value="beta">Бета-канал</option><option value="stable">Стабильный канал</option></select>
+      <button id="updRefresh" style="flex:none">Обновить</button>
+      <div class="status-line" style="flex:1"><span class="dot" id="updKeyDot"></span><span id="updKey">Ключ политики: проверка…</span></div>
+    </div>
+    <div class="hint" id="updSummary"></div>
+    <table style="margin-top:8px">
+      <thead><tr><th>Версия</th><th>Опубликован</th><th>Статус</th><th></th></tr></thead>
+      <tbody id="updReleases"></tbody>
+    </table>
+    <h2 style="margin-top:22px">Остановка и откат</h2>
+    <div id="updRollback" class="hint"></div>
+    <label for="updReason">Причина (обязательна для отката; видна в истории и пользователям)</label>
+    <input type="text" id="updReason" maxlength="300" placeholder="Например: в 0.6.0-beta.12 не работает вход">
+    <div class="card-actions" style="margin-top:10px">
+      <button id="updPause"></button>
+      <button id="updTest">Тестовый откат…</button>
+      <button id="updAll" class="danger">Откатить для всех…</button>
+      <button id="updCancel">Отменить откат</button>
+    </div>
+    <div class="hint">Откат меняет только программу: настройки, вход, избранное и установленные программы пользователей хранятся отдельно и не затрагиваются. Клиент принимает команду, только если она подписана ключом сервера, и ставит только подписанный релиз; офлайн-клиенты получат её при следующем подключении.</div>
+    <h2 style="margin-top:22px">Статистика и ошибки</h2>
+    <div id="updStats" class="hint"></div>
+    <table><tbody id="updErrors"></tbody></table>
+    <h2 style="margin-top:22px">История действий</h2>
+    <table><tbody id="updHistory"></tbody></table>
+    <div class="msg" id="updMsg"></div>
+  </div>
+
+  <div class="panel hidden" id="editor">
+    <h2 id="editorTitle">Новая карточка</h2>
+    <div class="grid-2">
+      <div>
+        <label>Название *</label>
+        <input type="text" id="f_title">
+        <label>Краткое описание (для карточки) *</label>
+        <textarea id="f_description"></textarea>
+        <label>Полное описание (страница ресурса)</label>
+        <textarea id="f_long"></textarea>
+      </div>
+      <div>
+        <label>Программа *</label>
+        <select id="f_application">
+          <option>After Effects</option><option>Premiere Pro</option><option>Photoshop</option>
+        </select>
+        <label>Тип *</label>
+        <select id="f_type">
+          <option>Plugin</option><option>Script</option><option>Preset</option><option>Overlay</option>
+          <option>Sound</option><option>Texture</option><option>Template</option><option>Extension</option><option>Other</option>
+        </select>
+        <label>Способ установки *</label>
+        <select id="f_installation">
+          <option>Manual</option><option>CopyToFolder</option><option>Installer</option><option>Script</option><option>Extension</option>
+        </select>
+        <div class="row">
+          <div><label>Категория</label><input type="text" id="f_category"></div>
+          <div><label>Версия</label><input type="text" id="f_version" value="1.0.0"></div>
+        </div>
+        <div class="row">
+          <div><label>Автор</label><input type="text" id="f_author"></div>
+          <div><label>Slug (пусто = из названия)</label><input type="text" id="f_slug"></div>
+        </div>
+        <label>Теги (через запятую)</label>
+        <input type="text" id="f_tags">
+        <label>Поддерживаемые версии (через запятую)</label>
+        <input type="text" id="f_supported">
+        <div class="row" style="margin-top:12px">
+          <label style="flex:none;display:flex;align-items:center;gap:6px;margin:0">
+            <input type="checkbox" id="f_featured" style="width:auto"> В избранное
+          </label>
+          <label style="flex:none;display:flex;align-items:center;gap:6px;margin:0">
+            <input type="checkbox" id="f_free" checked style="width:auto"> Бесплатно
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:24px">Файл архива</h2>
+    <div class="row">
+      <label style="display:flex;align-items:center;gap:6px;margin:0">
+        <input type="radio" name="srcKind" value="telegram" style="width:auto"> Telegram (канал)
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0">
+        <input type="radio" name="srcKind" value="http" style="width:auto"> Внешняя ссылка
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0">
+        <input type="radio" name="srcKind" value="local" style="width:auto"> Загрузить на сервер
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0">
+        <input type="radio" name="srcKind" value="uploadTelegram" style="width:auto"> Отправить в Telegram
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0">
+        <input type="radio" name="srcKind" value="package" style="width:auto"> Пост Telegram: установка программы
+      </label>
+    </div>
+
+    <div id="src_package" class="hidden">
+      <div class="hint" style="margin-top:10px">
+        Все файлы поста (альбом) берутся автоматически: один EXE, RAR, многотомный RAR (.part1.rar…, .rar/.r00…)
+        или несколько независимых архивов. Файлы до 4 ГБ, приложение скачивает, распаковывает и запускает установщик само.
+      </div>
+      <label>Ссылка на пост (https://t.me/c/канал/пост)</label>
+      <div class="row">
+        <input type="url" id="f_pkg_url" placeholder="https://t.me/c/4306094397/19">
+        <button id="checkPostBtn" style="flex:none">Проверить пост</button>
+      </div>
+      <div class="msg" id="pkgMsg"></div>
+      <div class="row">
+        <div><label>Тип установки</label>
+          <select id="f_pkg_mode"><option value="auto">Автоматически</option><option value="exe">Один EXE</option><option value="rar">RAR-архив(ы)</option></select></div>
+        <div><label>Путь установщика внутри архива</label>
+          <input type="text" id="f_pkg_installer" placeholder="Setup/setup.exe — пусто: найти самому"></div>
+      </div>
+      <label style="margin-top:12px">Как проверить, что программа установлена (достаточно одного признака)</label>
+      <div class="row">
+        <div><label>Главный EXE</label><input type="text" id="f_det_exe" placeholder="%ProgramFiles%\Adobe\App\app.exe"></div>
+        <div><label>Имя в «Установленных приложениях»</label><input type="text" id="f_det_uninstall" placeholder="Adobe After Effects 2026"></div>
+      </div>
+      <div class="row">
+        <div><label>Ключ реестра</label><input type="text" id="f_det_regkey" placeholder="HKLM\SOFTWARE\Vendor\App"></div>
+        <div><label>Значение (необязательно)</label><input type="text" id="f_det_regvalue"></div>
+        <div><label>Мин. версия (необязательно)</label><input type="text" id="f_det_minver" placeholder="26.0"></div>
+      </div>
+    </div>
+
+    <div id="src_telegram" class="hidden">
+      <div class="hint" style="margin-top:10px">
+        Бот видит только посты, отправленные в канал, пока он слушает. Прислал архив — выбери его ниже
+        или вставь ссылку на пост и нажми «Проверить ссылку». Лимит скачивания ботом — 20 МБ.
+      </div>
+      <label>Ссылка на пост в канале (https://t.me/канал/123)</label>
+      <div class="row">
+        <input type="url" id="f_tg_link" placeholder="https://t.me/mychannel/42">
+        <button id="checkLinkBtn" style="flex:none">Проверить ссылку</button>
+        <button id="refreshDocsBtn" style="flex:none">Обновить список</button>
+      </div>
+      <div class="doc-picker" id="docPicker"></div>
+      <div class="msg" id="tgMsg"></div>
+    </div>
+
+    <div id="src_http" class="hidden">
+      <label>URL архива (http/https, без внутренних адресов)</label>
+      <div class="row">
+        <input type="url" id="f_http_url" placeholder="https://example.com/archive.zip">
+        <button id="checkUrlBtn" style="flex:none">Проверить</button>
+      </div>
+      <div class="msg" id="httpMsg"></div>
+    </div>
+
+    <div id="src_local" class="hidden">
+      <label>Файл архива (будет храниться на сервере)</label>
+      <input type="file" id="f_local_file">
+      <div class="msg" id="localMsg"></div>
+    </div>
+
+    <div id="src_uploadTelegram" class="hidden">
+      <label>Отправить файл в канал через бота (лимит 50 МБ)</label>
+      <input type="file" id="f_tg_upload">
+      <div class="row" style="margin-top:8px">
+        <button id="uploadTgBtn" style="flex:none">Отправить в Telegram</button>
+      </div>
+      <div class="msg" id="uploadTgMsg"></div>
+    </div>
+
+    <div class="panel" style="background:var(--panel-2);margin-top:14px;padding:12px 14px">
+      <div id="sourceSummary" class="hint">Источник не выбран.</div>
+    </div>
+
+    <h2 style="margin-top:24px">Баннер</h2>
+    <input type="file" id="f_banner" accept=".png,.jpg,.jpeg,.webp">
+    <div class="hint">До 5 МБ, png/jpg/webp. Загружается после сохранения карточки.</div>
+    <div id="bannerPreview" style="margin-top:8px"></div>
+
+    <div class="row" style="margin-top:24px">
+      <button id="saveDraftBtn" style="flex:none">Сохранить черновик</button>
+      <button id="savePublishBtn" class="primary" style="flex:none">Сохранить и опубликовать</button>
+      <button id="previewBtn" style="flex:none">Предпросмотр</button>
+      <button id="cancelEditBtn" style="flex:none">Отмена</button>
+    </div>
+    <div class="msg" id="editorMsg"></div>
+  </div>
+</main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+
+// Сессия Telegram-входа живёт в sessionStorage (до закрытия вкладки). Токен разработки
+// из localStorage работает только на сервере в режиме Development
+const sessionToken = sessionStorage.getItem('eh-admin-session') || '';
+let token = sessionToken || localStorage.getItem('eh-admin-token') || '';
+let tokenKind = sessionToken ? 'bearer' : 'legacy';
+let editingId = null;
+let selectedDoc = null;   // выбранный документ Telegram
+let selectedSource = null; // итоговый FileSourceRef для сохранения
+let cards = [];
+let docList = [];
+
+// ---------------------------------------------------------------- API
+
+const ADMIN = '/admin/api';
+
+async function api(path, options = {}) {
+  const auth = tokenKind === 'bearer' ? { 'Authorization': 'Bearer ' + token } : { 'X-Admin-Token': token };
+  const headers = Object.assign(auth, options.headers || {});
+  if (options.body && !(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(options.body);
+  }
+  const response = await fetch(ADMIN + path, Object.assign({}, options, { headers }));
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
+  if (!response.ok) throw new Error(data?.message || `HTTP ${response.status}`);
+  return data;
+}
+
+function toast(text, isError) {
+  const el = $('toast');
+  el.textContent = text;
+  el.className = 'show' + (isError ? ' err' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.className = '', 4000);
+}
+
+function setMsg(id, text, kind) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+}
+
+function fmtSize(bytes) {
+  if (!bytes || bytes < 0) return '—';
+  const units = ['Б', 'КБ', 'МБ', 'ГБ'];
+  let size = bytes, i = 0;
+  while (size >= 1024 && i < units.length - 1) { size /= 1024; i++; }
+  return size.toFixed(size >= 100 || i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+// ---------------------------------------------------------------- Вход
+
+async function tryAuth() {
+  if (!token) { showLogin(); return; }
+  try {
+    await api('/resources');
+    showApp();
+  } catch {
+    token = '';
+    sessionStorage.removeItem('eh-admin-session');
+    localStorage.removeItem('eh-admin-token');
+    showLogin();
+  }
+}
+
+function showLogin() { $('login').classList.remove('hidden'); $('app').classList.add('hidden'); }
+function showApp() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  loadCards();
+  loadTelegramStatus();
+  loadUpdates().then(() => { if (location.hash === '#updates') $('updatesPanel').scrollIntoView(); });
+}
+
+$('loginBtn').onclick = async () => {
+  tokenKind = 'legacy';
+  token = $('token').value.trim();
+  if (!token) return;
+  setMsg('loginMsg', 'Проверяю…');
+  try {
+    await api('/resources');
+    localStorage.setItem('eh-admin-token', token);
+    showApp();
+  } catch (ex) {
+    setMsg('loginMsg', ex.message, 'err');
+    token = '';
+  }
+};
+$('token').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logoutBtn').onclick = async () => {
+  if (tokenKind === 'bearer' && token) {
+    try { await fetch('/api/v1/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token } }); } catch { /* сессия истечёт сама */ }
+  }
+  token = '';
+  sessionStorage.removeItem('eh-admin-session');
+  localStorage.removeItem('eh-admin-token');
+  showLogin();
+};
+
+// ---------------------------------------------------------------- Вход через Telegram
+
+let tgPolling = null;
+
+// Владелец входит только с привязанного устройства. У браузера оно своё: случайный
+// ключ, который остаётся в этом браузере (сервер хранит только его хеш)
+function browserDeviceId() {
+  let id = '';
+  try { id = localStorage.getItem('eh-admin-device') || ''; } catch { }
+  if (id.length < 16) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    try { localStorage.setItem('eh-admin-device', id); } catch { }
+  }
+  return id;
+}
+
+function stopTelegramLogin() {
+  if (tgPolling) { tgPolling.stop = true; tgPolling = null; }
+  $('tgLoginBtn').disabled = false;
+  $('tgCancelBtn').classList.add('hidden');
+}
+
+$('tgCancelBtn').onclick = async () => {
+  const requestId = tgPolling?.requestId;
+  stopTelegramLogin();
+  setMsg('loginMsg', 'Вход отменён.');
+  if (requestId) {
+    try { await fetch('/api/v1/auth/telegram/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, deviceId: browserDeviceId() }) }); } catch { }
+  }
+};
+
+$('tgLoginBtn').onclick = async () => {
+  setMsg('loginMsg', 'Запрашиваю вход…');
+  $('tgLoginBtn').disabled = true;
+  try {
+    // Вход привязан к этому браузеру: сервер получает его идентификатор уже при старте
+    const deviceId = browserDeviceId();
+    const startResponse = await fetch('/api/v1/auth/telegram/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId, deviceLabel: 'Веб-админка (браузер)' })
+    });
+    const start = await startResponse.json().catch(() => ({}));
+    if (!startResponse.ok) throw new Error(start.message || `HTTP ${startResponse.status}`);
+    if (!start.botUsername) throw new Error('Сервер не знает имя бота (TELEGRAM_BOT_USERNAME).');
+
+    const state = { stop: false, requestId: start.requestId };
+    tgPolling = state;
+    $('tgCancelBtn').classList.remove('hidden');
+    window.open(`https://t.me/${encodeURIComponent(start.botUsername)}?start=${encodeURIComponent(start.requestId)}`, '_blank', 'noopener');
+    setMsg('loginMsg', `В чате @${start.botUsername} нажмите Start, затем «Да, войти». Страница продолжит сама.`);
+
+    const deadline = Date.parse(start.expiresAt) || (Date.now() + 5 * 60 * 1000);
+    while (!state.stop && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (state.stop) return;
+      const statusResponse = await fetch(`/api/v1/auth/telegram/status/${encodeURIComponent(start.requestId)}`,
+        { headers: { 'X-Device-Id': deviceId } });
+      const info = await statusResponse.json().catch(() => ({}));
+      const status = info.status;
+      if (status === 'declined') {
+        const reasons = {
+          device_mismatch: 'Аккаунт привязан к другому устройству. Отвяжите его в боте («Мои устройства») и войдите снова.',
+          wrong_number: 'В боте выбрано не то число. Попробуйте ещё раз.',
+          blocked: 'Аккаунт заблокирован.'
+        };
+        throw new Error(reasons[info.reason] || 'Вход отменён в Telegram.');
+      }
+      if (status === 'expired') throw new Error('Время ожидания вышло. Попробуйте ещё раз.');
+      if (status === 'confirm') {
+        setMsg('loginMsg', 'В чате с ботом нажмите «Да, войти». Страница продолжит сама.');
+        continue;
+      }
+      if (status === 'number') {
+        // Первый вход с этого браузера: число видно только здесь, его нужно нажать в боте
+        setMsg('loginMsg', `Нажмите в Telegram число ${info.number}. Бот показал несколько чисел: выберите это.`);
+        continue;
+      }
+      if (status !== 'confirmed') continue;
+
+      const completeResponse = await fetch('/api/v1/auth/telegram/complete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: start.requestId, deviceId, deviceLabel: 'Веб-админка (браузер)' })
+      });
+      const login = await completeResponse.json().catch(() => ({}));
+      if (!completeResponse.ok) throw new Error(login.message || `HTTP ${completeResponse.status}`);
+
+      // Админка только для владельца. Роль всё равно проверяет сервер на каждом запросе
+      if (login.user?.role !== 'Owner') {
+        try { await fetch('/api/v1/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + login.token } }); } catch { }
+        throw new Error('Эта админка доступна только владельцу.');
+      }
+
+      token = login.token;
+      tokenKind = 'bearer';
+      sessionStorage.setItem('eh-admin-session', token);
+      stopTelegramLogin();
+      setMsg('loginMsg', '');
+      showApp();
+      return;
+    }
+    if (!state.stop) throw new Error('Время ожидания вышло. Попробуйте ещё раз.');
+  } catch (ex) {
+    stopTelegramLogin();
+    setMsg('loginMsg', ex.message, 'err');
+  }
+};
+
+// ---------------------------------------------------------------- Статус Telegram
+
+async function loadTelegramStatus() {
+  try {
+    const s = await api('/telegram/status');
+    const dot = $('tgDot');
+    if (s.enabled && s.botIsAdmin) {
+      dot.className = 'dot on';
+      $('tgStatus').textContent = `Telegram: @${s.botUsername} → ${s.channelTitle}`;
+    } else if (s.enabled) {
+      dot.className = 'dot off';
+      $('tgStatus').textContent = `Telegram: ${s.message}`;
+    } else {
+      dot.className = 'dot';
+      $('tgStatus').textContent = s.message || 'Telegram не настроен';
+    }
+  } catch {
+    $('tgDot').className = 'dot';
+    $('tgStatus').textContent = 'Telegram: статус неизвестен';
+  }
+}
+
+// ---------------------------------------------------------------- Список карточек
+
+async function loadCards() {
+  try {
+    cards = await api('/resources');
+    renderCards();
+    setMsg('cardsMsg', '');
+  } catch (ex) {
+    setMsg('cardsMsg', ex.message, 'err');
+  }
+  loadTrash();
+}
+
+async function loadTrash() {
+  const body = $('trash');
+  try {
+    const items = await api('/trash');
+    $('trashPanel').classList.toggle('hidden', items.length === 0);
+    body.innerHTML = '';
+    for (const item of items) {
+      const row = document.createElement('tr');
+      const name = document.createElement('td');
+      name.textContent = item.title || item.id;
+      const action = document.createElement('td');
+      const button = document.createElement('button');
+      button.textContent = 'Восстановить';
+      button.onclick = async () => {
+        button.disabled = true;
+        try { await api('/trash/' + encodeURIComponent(item.name) + '/restore', { method: 'POST' }); toast('Карточка восстановлена'); loadCards(); }
+        catch (ex) { toast(ex.message, true); button.disabled = false; }
+      };
+      action.appendChild(button);
+      row.append(name, action);
+      body.appendChild(row);
+    }
+  } catch { $('trashPanel').classList.add('hidden'); }
+}
+
+function sourceLabel(c) {
+  const kind = c.source?.kind;
+  if (kind === 'telegram') {
+    const over = c.source.sizeBytes > 20 * 1024 * 1024;
+    return `<span class="tag ${over ? 'warn' : ''}">Telegram${over ? ' · больше лимита 20 МБ' : ''}</span>`;
+  }
+  if (kind === 'http') return '<span class="tag">Внешняя ссылка</span>';
+  if (kind === 'local') return '<span class="tag">Файл на сервере</span>';
+  return '<span class="tag">нет источника</span>';
+}
+
+function renderCards() {
+  const tbody = $('cards');
+  tbody.innerHTML = '';
+
+  if (!cards.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-3)">Карточек пока нет — создайте первую.</td></tr>';
+    return;
+  }
+
+  for (const c of cards) {
+    const tr = document.createElement('tr');
+
+    const title = document.createElement('td');
+    title.innerHTML = `<div style="font-weight:500">${escapeHtml(c.title)}</div>
+      <div style="color:var(--text-3);font-size:12px">${escapeHtml(c.application)} · ${fmtSize(c.fileSize)}</div>`;
+
+    const type = document.createElement('td');
+    type.innerHTML = `<span class="tag">${escapeHtml(c.type)}</span>`;
+
+    const src = document.createElement('td');
+    src.innerHTML = sourceLabel(c);
+
+    const status = document.createElement('td');
+    status.innerHTML = `<span class="tag ${c.status === 'published' ? 'published' : 'draft'}">${c.status === 'published' ? 'Опубликован' : 'Черновик'}</span>`;
+
+    const updated = document.createElement('td');
+    updated.innerHTML = `<span style="color:var(--text-3);font-size:12px">${new Date(c.updatedAt).toLocaleString('ru-RU')}</span>`;
+
+    const actions = document.createElement('td');
+    const wrap = document.createElement('div');
+    wrap.className = 'card-actions';
+    actions.appendChild(wrap);
+
+    addButton(wrap, 'Редактировать', () => openEditor(c));
+    addButton(wrap, 'Предпросмотр', () => window.open(`/api/v1/resources/${encodeURIComponent(c.id)}`, '_blank'));
+
+    if (c.status === 'published') {
+      addButton(wrap, 'Снять с публикации', async btn => {
+        btn.disabled = true;
+        try { await api(`/resources/${c.id}/unpublish`, { method: 'POST' }); toast('Черновик: скрыт из каталога'); loadCards(); }
+        catch (ex) { toast(ex.message, true); btn.disabled = false; }
+      });
+    } else {
+      addButton(wrap, 'Опубликовать', async btn => {
+        btn.disabled = true;
+        try { await api(`/resources/${c.id}/publish`, { method: 'POST' }); toast('Опубликовано'); loadCards(); }
+        catch (ex) { toast(ex.message, true); btn.disabled = false; }
+      });
+    }
+
+    addButton(wrap, 'Удалить', async () => {
+      if (!confirm(`Удалить карточку «${c.title}»?`)) return;
+      try { await api(`/resources/${c.id}`, { method: 'DELETE' }); toast('Удалено'); loadCards(); }
+      catch (ex) { toast(ex.message, true); }
+    }).classList.add('danger');
+
+    tr.append(title, type, src, status, updated, actions);
+    tbody.appendChild(tr);
+  }
+}
+
+
+// ---------------------------------------------------------------- Пользователи
+
+let users = [];
+
+$('userSearchBtn').onclick = () => loadUsers();
+$('userSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); loadUsers(); } });
+
+async function loadUsers(query = $('userSearch').value.trim()) {
+  try {
+    users = await api(`/users${query ? '?q=' + encodeURIComponent(query) : ''}`);
+    renderUsers();
+    setMsg('usersMsg', '');
+  } catch (ex) {
+    setMsg('usersMsg', ex.message, 'err');
+  }
+}
+
+function renderUsers() {
+  const tbody = $('users');
+  tbody.innerHTML = '';
+  if (!users.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="hint">Пользователи не найдены.</td></tr>';
+    return;
+  }
+  for (const u of users) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${escapeHtml(u.id)}</td>
+      <td>${escapeHtml(u.displayName ?? u.name)}</td>
+      <td>${escapeHtml(u.telegramId ?? '')}</td>
+      <td>${escapeHtml(u.role === 'Owner' ? 'Owner' : (u.isBetaTester ? 'Бета' : 'User'))}</td>
+      <td><label class="switch"><input type="checkbox" ${u.isBetaTester ? 'checked' : ''} data-beta="${escapeHtml(u.id)}"><span class="slider"></span></label></td>
+      <td>${escapeHtml(u.status ?? (u.isBlocked ? 'Banned' : 'Active'))}</td>
+      <td>${new Date(u.lastLoginAt ?? 0).toLocaleString('ru-RU')}</td>
+      <td><button data-access="${escapeHtml(u.id)}">Доступ</button></td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+// CSP запрещает inline-обработчики, поэтому переключатели ловим одним делегатом
+$('users').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset?.beta) toggleBeta(Number(t.dataset.beta), t.checked);
+
+});
+
+async function toggleBeta(userId, allowed) {
+  try { await api(`/users/${userId}/beta`, { method: 'PUT', body: { allowed } }); toast('Бета-статус обновлён'); } catch (ex) { toast(ex.message, true); loadUsers(); }
+}
+
+function addButton(parent, text, handler) {
+  const btn = document.createElement('button');
+  btn.textContent = text;
+  btn.onclick = () => handler(btn);
+  parent.appendChild(btn);
+  return btn;
+}
+
+let accessUserId = null, previewedCidr = null;
+$('users').addEventListener('click', e => { const b=e.target.closest('[data-access]'); if (b) openUserAccess(Number(b.dataset.access)); });
+$('closeUserAccess').onclick=()=> $('userAccessDialog').close();
+async function openUserAccess(id) {
+  accessUserId=id; previewedCidr=null;
+  const user=users.find(u=>u.id===id);
+  $('accessUserTitle').textContent=`Доступ: ${user?.displayName ?? user?.name ?? id}`;
+  $('accessUserMessage').textContent='';$('accessIpConfirmed').checked=false;$('accessIpImpact').textContent='';
+  if (!$('userAccessDialog').open) $('userAccessDialog').showModal();
+  try {
+    const [data,sessions]=await Promise.all([api(`/users/${id}/access`),api(`/users/${id}/sessions`)]);
+    if (accessUserId!==id) return;
+    const a=data.access;
+    $('accessCurrent').textContent=`${a.status}; инициатор: ${a.changedBy ?? '—'}; время: ${a.changedAt ?? '—'}; причина: ${a.reason ?? '—'}`;
+    $('accessStatus').value=a.status;$('accessReason').value=a.reason ?? '';$('accessUntil').value='';
+    $('accessSessions').textContent=sessions.length ? sessions.map(s=>`${s.createdAt} → ${s.expiresAt}`).join('\n') : 'Нет активных сессий';
+    $('accessIps').textContent=data.ipHistory.length ? data.ipHistory.map(p=>`${p.ip} · ${p.firstSeen} → ${p.lastSeen}`).join('\n') : 'Нет наблюдавшихся авторизованных IP';
+    await loadAccessIpRules();
+  } catch(e) { $('accessUserMessage').textContent=e.message; }
+}
+$('saveUserAccess').onclick=async()=> {
+  const id=accessUserId,status=$('accessStatus').value,reason=$('accessReason').value.trim();
+  const raw=$('accessUntil').value;
+  if (status!=='Active' && !reason) { $('accessUserMessage').textContent='Укажите причину.'; return; }
+  if (status==='Suspended' && !raw) { $('accessUserMessage').textContent='Укажите срок ограничения.'; return; }
+  try {
+    await api(`/users/${id}/status`,{method:'PUT',body:{status,reason,until:status==='Suspended'?new Date(raw).toISOString():null}});
+    await loadUsers();await openUserAccess(id);toast('Статус сохранён, сессии отозваны');
+  } catch(e) { $('accessUserMessage').textContent=e.message; }
+};
+$('revokeUserSessions').onclick=async()=> {
+  const id=accessUserId;
+  if (!confirm('Отозвать все активные сессии этого пользователя?')) return;
+  try { await api(`/users/${id}/sessions/revoke`,{method:'POST'});await openUserAccess(id);toast('Сессии отозваны'); }
+  catch(e) { $('accessUserMessage').textContent=e.message; }
+};
+$('accessCidr').oninput=()=> { previewedCidr=null;$('accessIpConfirmed').checked=false; };
+$('previewIpAccess').onclick=async()=> {
+  const cidr=$('accessCidr').value.trim();previewedCidr=null;$('accessIpConfirmed').checked=false;
+  try {
+    const data=await api('/access/ip-rules/preview',{method:'POST',body:{cidr}});
+    $('accessIpImpact').textContent=JSON.stringify(data,null,2);
+    if (!data.matchesCurrentAdmin && $('accessCidr').value.trim()===cidr) previewedCidr=cidr;
+  } catch(e) { $('accessUserMessage').textContent=e.message; }
+};
+$('saveIpAccess').onclick=async()=> {
+  const cidr=$('accessCidr').value.trim(),reason=$('accessIpReason').value.trim(),raw=$('accessIpUntil').value;
+  if (!previewedCidr || previewedCidr!==cidr || !$('accessIpConfirmed').checked || !reason) { $('accessUserMessage').textContent='Проверьте последствия, укажите причину и подтвердите правило.';return; }
+  try {
+    await api('/access/ip-rules',{method:'POST',body:{cidr,reason,expiresAt:raw?new Date(raw).toISOString():null,confirmImpact:true}});
+    previewedCidr=null;$('accessIpConfirmed').checked=false;await loadAccessIpRules();toast('IP-правило добавлено');
+  } catch(e) { $('accessUserMessage').textContent=e.message; }
+};
+async function loadAccessIpRules() {
+  const rules=await api('/access/ip-rules'),container=$('accessIpRules');container.replaceChildren();
+  for (const rule of rules) {
+    const row=document.createElement('div');row.style.marginBottom='8px';
+    const text=document.createElement('span');text.textContent=`${rule.cidr} · ${rule.reason} · ${rule.revokedAt?'снято':(rule.expiresAt ?? 'без срока')} `;row.append(text);
+    if (!rule.revokedAt) addButton(row,'Снять',async()=> { try { await api(`/access/ip-rules/${rule.id}/revoke`,{method:'POST'});await loadAccessIpRules(); } catch(e) { $('accessUserMessage').textContent=e.message; } });
+    container.append(row);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, ch =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+// ---------------------------------------------------------------- Редактор
+
+$('newCardBtn').onclick = () => openEditor(null);
+$('cancelEditBtn').onclick = closeEditor;
+
+function openEditor(card) {
+  editingId = card ? card.id : null;
+  selectedDoc = null;
+  selectedSource = card ? JSON.parse(JSON.stringify(card.source)) : null;
+
+  $('editorTitle').textContent = card ? `Редактирование: ${card.title}` : 'Новая карточка';
+  $('f_title').value = card?.title || '';
+  $('f_description').value = card?.description || '';
+  $('f_long').value = card?.longDescription || '';
+  $('f_application').value = card?.application || 'After Effects';
+  $('f_type').value = card?.type || 'Plugin';
+  $('f_installation').value = card?.installationType || 'Manual';
+  $('f_category').value = card?.category || '';
+  $('f_version').value = card?.version || '1.0.0';
+  $('f_author').value = card?.author || '';
+  $('f_slug').value = card?.slug || '';
+  $('f_tags').value = (card?.tags || []).join(', ');
+  $('f_supported').value = (card?.supportedVersions || []).join(', ');
+  $('f_featured').checked = !!card?.isFeatured;
+  $('f_free').checked = card ? card.isFree : true;
+
+  const kind = card?.package ? 'package' : (card?.source?.kind || 'telegram');
+  fillPackage(card?.package);
+  document.querySelector(`input[name=srcKind][value=${kind}]`).checked = true;
+  showSourcePanel(kind);
+
+  if (kind === 'http') $('f_http_url').value = card?.source?.externalUrl || '';
+
+  renderBannerPreview(card);
+  updateSourceSummary();
+  $('editor').classList.remove('hidden');
+  $('editor').scrollIntoView({ behavior: 'smooth' });
+
+  if (kind === 'telegram') loadDocuments();
+}
+
+function closeEditor() {
+  $('editor').classList.add('hidden');
+  editingId = null;
+  selectedDoc = null;
+  selectedSource = null;
+}
+
+document.querySelectorAll('input[name=srcKind]').forEach(radio => {
+  radio.onchange = () => {
+    // Источник другого типа не должен молча переехать в карточку
+    const compatible = radio.value === 'uploadTelegram' ? 'telegram' : radio.value;
+    if (selectedSource && selectedSource.kind !== compatible) {
+      selectedSource = null;
+      selectedDoc = null;
+    }
+    showSourcePanel(radio.value);
+    updateSourceSummary();
+    if (radio.value === 'telegram' || radio.value === 'uploadTelegram') loadDocuments();
+  };
+});
+
+function showSourcePanel(kind) {
+  for (const id of ['telegram', 'http', 'local', 'uploadTelegram', 'package'])
+    $('src_' + id).classList.toggle('hidden', id !== kind);
+}
+
+function currentKind() {
+  return document.querySelector('input[name=srcKind]:checked')?.value;
+}
+
+// ---------------------------------------------------------------- Пакет из поста Telegram
+
+let editingHadPackage = false;
+
+function fillPackage(pkg) {
+  editingHadPackage = !!pkg;
+  const d = pkg?.detection || {};
+  $('f_pkg_url').value = pkg?.postUrl || '';
+  $('f_pkg_mode').value = pkg?.mode || 'auto';
+  $('f_pkg_installer').value = pkg?.installerPath || '';
+  $('f_det_exe').value = d.exePath || '';
+  $('f_det_uninstall').value = d.uninstallName || '';
+  $('f_det_regkey').value = d.registryKey || '';
+  $('f_det_regvalue').value = d.registryValue || '';
+  $('f_det_minver').value = d.minVersion || '';
+  setMsg('pkgMsg', pkg?.files?.length
+    ? describePost(pkg.files, null, null)
+    : pkg?.lastError ? 'Пост не прочитан: ' + pkg.lastError : '');
+}
+
+function describePost(files, scenario, problem) {
+  const kinds = { SingleInstaller: 'один установщик', SingleArchive: 'один архив',
+    MultiVolume: `многотомный архив из ${files.length} частей`, IndependentArchives: 'несколько независимых архивов' };
+  const list = files.slice(0, 6).map(f => `${f.name} (${fmtSize(f.sizeBytes)})`).join(', ') + (files.length > 6 ? ` и ещё ${files.length - 6}` : '');
+  return `Файлов: ${files.length}` + (scenario ? ` — ${kinds[scenario] || 'сценарий не определён'}` : '') + `. ${list}` + (problem ? ` ⚠ ${problem}` : '');
+}
+
+function collectPackage() {
+  const v = id => $(id).value.trim() || null;
+  return {
+    postUrl: $('f_pkg_url').value.trim(), mode: $('f_pkg_mode').value, installerPath: v('f_pkg_installer'),
+    detection: { exePath: v('f_det_exe'), uninstallName: v('f_det_uninstall'), registryKey: v('f_det_regkey'),
+                 registryValue: v('f_det_regvalue'), minVersion: v('f_det_minver') }
+  };
+}
+
+$('checkPostBtn').onclick = async () => {
+  const postUrl = $('f_pkg_url').value.trim();
+  if (!postUrl) { setMsg('pkgMsg', 'Вставьте ссылку на пост.', 'err'); return; }
+  setMsg('pkgMsg', 'Читаю пост…');
+  try {
+    const r = await api('/telegram/resolve-post', { method: 'POST', body: { postUrl, mode: $('f_pkg_mode').value } });
+    setMsg('pkgMsg', describePost(r.files, r.scenario, r.problem), r.problem ? 'err' : 'ok');
+  } catch (ex) { setMsg('pkgMsg', 'Пост не прочитан: ' + ex.message, 'err'); }
+};
+
+function updateSourceSummary() {
+  const el = $('sourceSummary');
+  const kind = currentKind();
+  if (kind === 'package') { el.textContent = 'Источник — пост Telegram: файлы поста сохраняются при сохранении карточки.'; return; }
+
+  if (kind === 'uploadTelegram') {
+    el.textContent = selectedSource
+      ? `Выбрано ранее: ${selectedSource.fileName || '—'} (${fmtSize(selectedSource.sizeBytes)})`
+      : 'Отправка в Telegram — после загрузки файл станет источником карточки.';
+    return;
+  }
+
+  if (!selectedSource) { el.textContent = 'Источник не выбран.'; return; }
+
+  const name = selectedSource.fileName || '—';
+  const size = fmtSize(selectedSource.sizeBytes);
+  const kindName = { telegram: 'Telegram', http: 'Внешняя ссылка', local: 'Файл на сервере' }[selectedSource.kind] || selectedSource.kind;
+  let text = `${kindName}: ${name}, ${size}`;
+  if (selectedSource.kind === 'telegram' && selectedSource.sizeBytes > 20 * 1024 * 1024)
+    text += ' — ВНИМАНИЕ: больше лимита скачивания ботом (20 МБ), публикация будет отклонена';
+  if (selectedSource.sha256) text += `, sha256:${selectedSource.sha256.slice(0, 12)}…`;
+  el.textContent = text;
+}
+
+// ------------------------------------------------- Telegram: документы и ссылки
+
+async function loadDocuments() {
+  const picker = $('docPicker');
+  picker.innerHTML = '<div class="doc"><span class="meta">Загружаю список…</span></div>';
+  try {
+    const docs = await api('/telegram/documents');
+    docList = docs;
+    picker.innerHTML = '';
+
+    if (!docs.length) {
+      picker.innerHTML = '<div class="doc"><span class="meta">Пока ничего не обнаружено. Отправьте архив в канал — бот заметит его в течение нескольких секунд.</span></div>';
+      return;
+    }
+
+    for (const d of docs) {
+      const row = document.createElement('div');
+      row.className = 'doc' + (selectedDoc?.fileId === d.fileId ? ' selected' : '');
+
+      const left = document.createElement('div');
+      const overLimit = !d.withinBotLimit;
+      left.innerHTML = `<div class="name">${escapeHtml(d.fileName)}</div>
+        <div class="meta">${fmtSize(d.sizeBytes)} · пост #${d.messageId}${d.messageLink ? ` · <a href="${escapeHtml(d.messageLink)}" target="_blank" style="color:var(--text-2)">открыть</a>` : ''}
+        ${d.boundResourceId && d.boundResourceId !== editingId ? ' · уже привязан к карточке' : ''}
+        ${overLimit ? ' · <span style="color:var(--error)">больше лимита бота 20 МБ</span>' : ''}</div>`;
+
+      const right = document.createElement('div');
+      right.className = 'meta';
+      right.textContent = new Date(d.seenAt).toLocaleString('ru-RU');
+
+      row.append(left, right);
+      row.onclick = () => selectDocument(d, row);
+      picker.appendChild(row);
+    }
+  } catch (ex) {
+    picker.innerHTML = `<div class="doc"><span class="meta" style="color:var(--error)">${escapeHtml(ex.message)}</span></div>`;
+  }
+}
+
+$('refreshDocsBtn').onclick = loadDocuments;
+
+function selectDocument(doc, row) {
+  selectedDoc = doc;
+  document.querySelectorAll('#docPicker .doc').forEach(el => el.classList.remove('selected'));
+  row.classList.add('selected');
+
+  selectedSource = {
+    kind: 'telegram',
+    telegramFileId: doc.fileId,
+    telegramFileUniqueId: doc.fileUniqueId || null,
+    telegramMessageId: doc.messageId,
+    telegramChatId: doc.chatId || null,
+    fileName: doc.fileName,
+    sizeBytes: doc.sizeBytes
+  };
+  setMsg('tgMsg', doc.withinBotLimit
+    ? 'Файл выбран. Проверьте доступность перед публикацией.'
+    : 'Файл больше 20 МБ — Bot API не отдаст его при скачивании. Используйте внешнюю ссылку.',
+    doc.withinBotLimit ? '' : 'err');
+  updateSourceSummary();
+}
+
+$('checkLinkBtn').onclick = async () => {
+  const url = $('f_tg_link').value.trim();
+  if (!url) { setMsg('tgMsg', 'Вставьте ссылку на пост.', 'err'); return; }
+  setMsg('tgMsg', 'Проверяю…');
+  try {
+    const doc = await api('/telegram/check-link', { method: 'POST', body: { url } });
+    await loadDocuments();
+
+    // Выбрать найденный документ из свежего списка — там есть fileUniqueId
+    const full = docList.find(d => d.fileId === doc.fileId);
+    if (full) {
+      const rows = [...document.querySelectorAll('#docPicker .doc')];
+      const index = docList.indexOf(full);
+      selectDocument(full, rows[index] || document.createElement('div'));
+      setMsg('tgMsg', `Документ найден и выбран: ${full.fileName}, ${fmtSize(full.sizeBytes)}.`, 'ok');
+    } else {
+      setMsg('tgMsg', `Документ найден (${doc.fileName}), но пропал из списка — обновите и попробуйте снова.`, 'err');
+    }
+  } catch (ex) {
+    setMsg('tgMsg', ex.message, 'err');
+  }
+};
+
+$('uploadTgBtn').onclick = async () => {
+  const input = $('f_tg_upload');
+  if (!input.files.length) { setMsg('uploadTgMsg', 'Выберите файл.', 'err'); return; }
+
+  const file = input.files[0];
+  setMsg('uploadTgMsg', `Отправляю ${file.name} (${fmtSize(file.size)}) в канал…`);
+
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const result = await api('/telegram/upload', { method: 'POST', body: form });
+    setMsg('uploadTgMsg', result.message, 'ok');
+    selectedDoc = {
+      fileId: result.fileId,
+      fileUniqueId: result.fileUniqueId,
+      fileName: result.fileName,
+      sizeBytes: result.sizeBytes,
+      messageId: result.messageId,
+      withinBotLimit: result.sizeBytes <= 20 * 1024 * 1024
+    };
+    selectDocument(selectedDoc, document.createElement('div'));
+    loadDocuments();
+  } catch (ex) {
+    setMsg('uploadTgMsg', ex.message, 'err');
+  }
+};
+
+// ------------------------------------------------- Внешняя ссылка
+
+$('checkUrlBtn').onclick = async () => {
+  const url = $('f_http_url').value.trim();
+  if (!url) { setMsg('httpMsg', 'Введите URL.', 'err'); return; }
+  setMsg('httpMsg', 'Проверяю доступность…');
+  try {
+    const r = await api('/files/check-external', { method: 'POST', body: { url } });
+    if (r.available) {
+      selectedSource = { kind: 'http', externalUrl: url, fileName: r.fileName, sizeBytes: r.sizeBytes };
+      setMsg('httpMsg', `Доступен: ${r.fileName || 'имя неизвестно'}, ${fmtSize(r.sizeBytes)}.`, 'ok');
+    } else {
+      selectedSource = null;
+      setMsg('httpMsg', r.message, 'err');
+    }
+    updateSourceSummary();
+  } catch (ex) {
+    setMsg('httpMsg', ex.message, 'err');
+  }
+};
+
+// ------------------------------------------------- Локальная загрузка
+
+$('f_local_file').onchange = async () => {
+  const input = $('f_local_file');
+  if (!input.files.length) return;
+
+  const file = input.files[0];
+  setMsg('localMsg', `Загружаю ${file.name} (${fmtSize(file.size)}) на сервер…`);
+
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const r = await api('/files/upload', { method: 'POST', body: form });
+    selectedSource = { kind: 'local', localPath: r.localPath, fileName: r.fileName, sizeBytes: r.sizeBytes, sha256: r.sha256 };
+    setMsg('localMsg', `Загружено. sha256 посчитана: ${r.sha256.slice(0, 16)}…`, 'ok');
+    updateSourceSummary();
+  } catch (ex) {
+    setMsg('localMsg', ex.message, 'err');
+  }
+};
+
+// ------------------------------------------------- Баннер
+
+function renderBannerPreview(card) {
+  const el = $('bannerPreview');
+  el.innerHTML = '';
+  if (card?.banner) {
+    const img = document.createElement('img');
+    img.src = `/api/v1/resources/${encodeURIComponent(card.id)}/banner?t=${Date.now()}`;
+    img.style.cssText = 'max-width:220px;border-radius:6px;border:1px solid var(--line)';
+    img.onerror = () => el.innerHTML = '<span class="hint">Баннер есть, но не отображается (карточка не опубликована?).</span>';
+    el.appendChild(img);
+  }
+}
+
+async function uploadBanner(cardId) {
+  const input = $('f_banner');
+  if (!input.files.length) return;
+
+  const form = new FormData();
+  form.append('file', input.files[0]);
+  await api(`/resources/${cardId}/banner`, { method: 'POST', body: form });
+}
+
+// ------------------------------------------------- Сохранение
+
+function collectInput() {
+  const list = value => value.split(',').map(s => s.trim()).filter(Boolean);
+
+  return {
+    title: $('f_title').value.trim(),
+    description: $('f_description').value.trim(),
+    longDescription: $('f_long').value.trim() || null,
+    application: $('f_application').value,
+    type: $('f_type').value,
+    installationType: $('f_installation').value,
+    category: $('f_category').value.trim(),
+    version: $('f_version').value.trim(),
+    author: $('f_author').value.trim(),
+    slug: $('f_slug').value.trim() || null,
+    tags: list($('f_tags').value),
+    supportedVersions: list($('f_supported').value),
+    isFeatured: $('f_featured').checked,
+    isFree: $('f_free').checked,
+    source: currentKind() === 'package' ? null : selectedSource,
+    // Пакет: выбран — передаём настройки; был, но выбран другой источник — убираем пустой ссылкой
+    package: currentKind() === 'package' ? collectPackage() : (editingHadPackage ? { postUrl: '' } : null)
+  };
+}
+
+$('saveDraftBtn').onclick = () => save(false);
+$('savePublishBtn').onclick = () => save(true);
+$('previewBtn').onclick = async () => {
+  if (!editingId) { toast('Сначала сохраните черновик — предпросмотр открывается по адресу API.', true); return; }
+  window.open(`/api/v1/resources/${encodeURIComponent(editingId)}`, '_blank');
+};
+
+async function save(publish) {
+  const input = collectInput();
+  setMsg('editorMsg', 'Сохраняю…');
+
+  if (!input.title) { setMsg('editorMsg', 'Название обязательно.', 'err'); return; }
+  if (currentKind() === 'package' && !input.package.postUrl) {
+    setMsg('editorMsg', 'Вставьте ссылку на пост Telegram.', 'err');
+    return;
+  }
+  if (currentKind() !== 'uploadTelegram' && currentKind() !== 'package' && !selectedSource) {
+    setMsg('editorMsg', 'Выберите источник файла — без него карточку нельзя ни опубликовать, ни скачать.', 'err');
+    return;
+  }
+
+  try {
+    let saved;
+    if (editingId) {
+      saved = await api(`/resources/${editingId}`, { method: 'PUT', body: input });
+    } else {
+      saved = await api('/resources', { method: 'POST', body: input });
+      editingId = saved.id;
+    }
+
+    await uploadBanner(saved.id);
+
+    if (publish) {
+      try {
+        await api(`/resources/${saved.id}/publish`, { method: 'POST' });
+        toast('Карточка опубликована');
+      } catch (ex) {
+        toast(`Сохранено как черновик, но публикация отклонена: ${ex.message}`, true);
+        setMsg('editorMsg', `Публикация отклонена: ${ex.message}`, 'err');
+        loadCards();
+        return;
+      }
+    } else {
+      toast('Черновик сохранён');
+    }
+
+    closeEditor();
+    loadCards();
+  } catch (ex) {
+    setMsg('editorMsg', ex.message, 'err');
+  }
+}
+
+// Поле токена разработки скрыто: оно работает лишь при ASPNETCORE_ENVIRONMENT=Development.
+// Открывается двойным щелчком по заголовку входа
+$('login').querySelector('h2').ondblclick = () => $('legacyLogin').classList.toggle('hidden');
+
+// ---------------------------------------------------------------- Управление обновлениями
+
+let upd = null;
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  if (cls) e.className = cls;
+  return e;
+}
+
+function updChannel() { return $('updChannel').value; }
+
+async function loadUpdates() {
+  try {
+    upd = await api('/updates');
+    renderUpdates();
+    setMsg('updMsg', '');
+  } catch (ex) {
+    setMsg('updMsg', 'Не удалось загрузить состояние обновлений: ' + ex.message, 'err');
+  }
+}
+
+async function updAction(path, body, okText) {
+  try {
+    const r = await api(`/updates/${updChannel()}/${path}`, { method: 'POST', body: body || {} });
+    toast((r && r.message) || okText || 'Готово');
+    await loadUpdates();
+    return r;
+  } catch (ex) {
+    toast(ex.message, true);
+    setMsg('updMsg', ex.message, 'err');
+    return null;
+  }
+}
+
+function renderUpdates() {
+  if (!upd) return;
+  const ch = updChannel();
+  const c = upd.channels[ch];
+  const st = c.state || {};
+  const keyOk = upd.keyConfigured && upd.keyTrusted;
+  $('updKeyDot').className = 'dot ' + (keyOk ? 'on' : 'off');
+  $('updKey').textContent = keyOk ? 'Ключ политики настроен: откат доступен'
+    : (upd.keyConfigured ? 'Ключ политики не совпадает с приложением: откат недоступен' : 'Ключа политики нет (update-policy-key.pem): откат недоступен, пауза и отметки работают');
+  const parts = [];
+  parts.push('Сейчас раздаётся: ' + (c.offered || 'ничего'));
+  if (st.stableVersion) parts.push('стабильная: ' + st.stableVersion);
+  if (st.paused) parts.push('распространение остановлено' + (st.pauseReason ? ' («' + st.pauseReason + '»)' : ''));
+  parts.push('номер политики: ' + upd.seq);
+  parts.push('откат не ниже ' + upd.rollbackFloor);
+  $('updSummary').textContent = parts.join(' · ');
+
+  const tbody = $('updReleases');
+  tbody.innerHTML = '';
+  if (!c.releasesAvailable) {
+    const tr = el('tr'); const td = el('td', 'Список релизов недоступен (GitHub не ответил).', 'hint'); td.colSpan = 4; tr.appendChild(td); tbody.appendChild(tr);
+  }
+  for (const r of c.releases) {
+    const tr = el('tr');
+    tr.appendChild(el('td', r.version + (r.prerelease ? ' (бета)' : '')));
+    tr.appendChild(el('td', r.publishedAt ? new Date(r.publishedAt).toLocaleString('ru-RU') : '—'));
+    const tags = el('td');
+    if (r.tag === c.offered) tags.appendChild(el('span', 'раздаётся', 'tag published'));
+    if (r.stable) tags.appendChild(el('span', 'стабильная', 'tag'));
+    if (r.blocked) tags.appendChild(el('span', 'проблемная', 'tag warn'));
+    if (!r.installable) tags.appendChild(el('span', 'нет файла, суммы или подписи', 'tag warn'));
+    tr.appendChild(tags);
+    const actions = el('td'); const box = el('div', null, 'card-actions');
+    const b1 = el('button', r.blocked ? 'Снять отметку' : 'Проблемная');
+    b1.onclick = () => updAction('block', { version: r.version, blocked: !r.blocked, reason: $('updReason').value }, '');
+    const b2 = el('button', 'Стабильная');
+    b2.disabled = r.stable;
+    b2.onclick = () => updAction('stable', { version: r.version }, '');
+    const b3 = el('button', 'Подготовить откат сюда');
+    b3.disabled = !r.installable || r.blocked || !keyOk;
+    b3.onclick = async () => {
+      const reason = $('updReason').value.trim();
+      if (!reason) { toast('Сначала укажите причину отката.', true); $('updReason').focus(); return; }
+      const order = await updAction('rollback/prepare', { targetTag: r.tag, reason }, '');
+      if (order) toast(`Откат подготовлен: ${order.affected.join(', ')} → ${order.targetVersion}. Клиентам ещё ничего не отправлено.`);
+    };
+    box.append(b1, b2, b3); actions.appendChild(box); tr.appendChild(actions);
+    tbody.appendChild(tr);
+  }
+
+  const rb = $('updRollback');
+  rb.innerHTML = '';
+  if (st.active) {
+    const a = st.active;
+    rb.appendChild(el('div', `Активен ${a.scope === 'all' ? 'ОТКАТ ДЛЯ ВСЕХ' : 'тестовый откат для аккаунтов ' + (a.testUsers || []).join(', ')}: ${a.order.affected.join(', ')} → ${a.order.targetVersion} (с ${new Date(a.startedAt).toLocaleString('ru-RU')}). Причина: ${a.order.reason}`));
+  } else if (st.prepared) {
+    rb.appendChild(el('div', `Подготовлен откат ${st.prepared.affected.join(', ')} → ${st.prepared.targetVersion} (${st.prepared.id}). Запустите тестовый откат или откат для всех.`));
+  } else {
+    rb.appendChild(el('div', 'Откат не подготовлен. Выберите стабильную версию в таблице выше и нажмите «Подготовить откат сюда».'));
+  }
+  $('updPause').textContent = st.paused ? 'Возобновить распространение' : 'Остановить распространение';
+  $('updTest').disabled = !st.prepared || !keyOk || (st.active && st.active.scope === 'all');
+  $('updAll').disabled = !st.prepared || !keyOk;
+  $('updCancel').disabled = !st.prepared && !st.active;
+
+  const stats = Object.entries(c.stats || {});
+  $('updStats').textContent = stats.length
+    ? stats.map(([id, s]) => `${id}: пользователей ${s.users}, успешно ${s.succeeded}, ошибок ${s.failed}, в процессе ${s.inProgress}, отклонено ${s.refused}`).join(' · ')
+    : 'Отчётов от клиентов пока нет.';
+  const errors = $('updErrors');
+  errors.innerHTML = '';
+  for (const e of c.errors || []) {
+    const tr = el('tr');
+    tr.appendChild(el('td', new Date(e.at).toLocaleString('ru-RU')));
+    tr.appendChild(el('td', `#${e.userId}`));
+    tr.appendChild(el('td', `${e.kind} ${e.fromVersion} → ${e.toVersion}`));
+    tr.appendChild(el('td', e.error || '—'));
+    errors.appendChild(tr);
+  }
+  const history = $('updHistory');
+  history.innerHTML = '';
+  for (const h of upd.history || []) {
+    if (h.channel && h.channel !== ch) continue;
+    const tr = el('tr');
+    tr.appendChild(el('td', new Date(h.at).toLocaleString('ru-RU')));
+    tr.appendChild(el('td', h.actor ? '#' + h.actor : '—'));
+    tr.appendChild(el('td', h.action));
+    tr.appendChild(el('td', h.details));
+    history.appendChild(tr);
+  }
+  if (!history.children.length) { const tr = el('tr'); tr.appendChild(el('td', 'Действий пока не было.', 'hint')); history.appendChild(tr); }
+}
+
+$('updChannel').onchange = renderUpdates;
+$('updRefresh').onclick = loadUpdates;
+$('updPause').onclick = () => {
+  const paused = !(upd && upd.channels[updChannel()].state.paused);
+  if (paused && !confirm('Остановить распространение обновлений в этом канале? Клиенты перестанут получать новые версии, пока вы не возобновите раздачу.')) return;
+  updAction('pause', { paused, reason: $('updReason').value });
+};
+$('updTest').onclick = () => {
+  const text = prompt('ID тестовых аккаунтов через запятую (внутренние ID из таблицы пользователей):', '');
+  if (text === null) return;
+  const ids = text.split(/[\s,;]+/).map(x => parseInt(x, 10)).filter(x => Number.isInteger(x) && x > 0);
+  if (!ids.length) { toast('Не указано ни одного ID.', true); return; }
+  updAction('rollback/test', { userIds: ids });
+};
+$('updAll').onclick = () => {
+  const p = upd && upd.channels[updChannel()].state.prepared;
+  if (!p) return;
+  if (!confirm(`ОТКАТИТЬ ДЛЯ ВСЕХ?\n\n${p.affected.join(', ')} → ${p.targetVersion}\nПричина: ${p.reason}\n\nВсе клиенты этого канала на затронутых версиях вернутся на ${p.targetVersion}. Вам придёт сообщение в Telegram.`)) return;
+  const typed = prompt(`Для подтверждения введите целевую версию: ${p.targetVersion}`, '');
+  if (typed === null) return;
+  updAction('rollback/all', { confirm: typed.trim() });
+};
+$('updCancel').onclick = () => {
+  if (!confirm('Отменить откат? Уже откатившиеся клиенты останутся на своей версии; проблемную версию снова будут получать, если не отметить её проблемной.')) return;
+  updAction('rollback/cancel', {});
+};
+
+tryAuth();
+</script>
+</body>
+</html>

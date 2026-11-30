@@ -1,0 +1,64 @@
+name: Rust
+
+# Сборка и тесты Rust-версии (основная): сервер и общий код — на Linux (так же, как
+# собирается боевой сервер), клиент, установщик и обновлятор — на Windows (MinGW, как
+# локальная сборка). Секретов не использует: запускается и для pull request из форков.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server & shared (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: Tests (server, shared code, updater logic)
+        run: cargo test --locked -p eh-shared -p eh-server -p eh-updater
+      # Серьёзные замечания clippy — ошибка; стилистика не роняет сборку
+      - name: Clippy
+        run: cargo clippy --locked -p eh-shared -p eh-server -p eh-updater --all-targets -- -D clippy::correctness -D clippy::suspicious
+
+  windows:
+    name: Client, setup, updater (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: rust
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+          path-type: inherit
+      - name: Toolchain (GNU, как локальная сборка)
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --component clippy
+          rustup default stable-x86_64-pc-windows-gnu
+          "$env:RUNNER_TEMP\msys64\mingw64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Tests (client, setup, updater, shared)
+        run: cargo test --locked -p eh-shared -p eh-client -p eh-setup -p eh-updater
+      - name: Build application
+        run: cargo build --locked -p eh-app -p eh-updater
+      - name: Clippy
+        run: cargo clippy --locked -p eh-client -p eh-updater -p eh-setup --all-targets -- -D clippy::correctness -D clippy::suspicious

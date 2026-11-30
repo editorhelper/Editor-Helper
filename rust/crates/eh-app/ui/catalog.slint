@@ -1,0 +1,211 @@
+// Страницы каталога: «Всё», разделы, библиотека, загрузки. Поиск, секции, «Показать ещё»,
+// пустые состояния, ошибка каталога, заготовки карточек при загрузке.
+
+import { Theme, Icons, Motion } from "theme.slint";
+import { PrimaryButton, GlassButton, Glyph, SearchBox, Spinner, PageHeader, SectionHeader } from "widgets.slint";
+import { CardGrid } from "card.slint";
+import { Section } from "types.slint";
+
+// Пустое состояние: проявляется и чуть поднимается, знак «дышит» один раз при появлении
+export component EmptyState inherits VerticalLayout {
+    in property <string> title;
+    in property <string> message;
+    in property <string> action;
+    callback activated();
+    padding-top: 64px;
+    spacing: 0;
+    alignment: start;
+    property <bool> shown: false;
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    Text {
+        text: "✦";
+        font-size: 22px;
+        color: #4A4A4A;
+        horizontal-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.page; easing: Motion.standard; }
+    }
+    Rectangle { height: 14px; }
+    VerticalLayout {
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.base; delay: Theme.motion ? 60ms : 0ms; easing: Motion.standard; }
+        Text { text: root.title; font-size: 17px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: center;
+            Text { text: root.message; font-size: 13.5px; color: Theme.text-muted; horizontal-alignment: center; wrap: word-wrap; max-width: 460px; }
+        }
+        if root.action != "": HorizontalLayout {
+            alignment: center;
+            padding-top: 18px;
+            PrimaryButton { small: true; text: root.action; clicked => { root.activated(); } }
+        }
+    }
+}
+
+export component ErrorState inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> message;
+    in property <string> hint;
+    callback retry();
+    alignment: start;
+    padding-top: 24px;
+    property <bool> shown: false;
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    Rectangle {
+        max-width: 620px;
+        horizontal-stretch: 1;
+        background: Theme.card-surface;
+        border-width: 1px;
+        border-color: Theme.text-primary;
+        border-radius: 14px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.base; easing: Motion.standard; }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Glyph { text: Icons.warning; color: Theme.text-primary; }
+                Text { text: root.title; font-size: 15px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+            }
+            Text { text: root.message; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+            if root.hint != "": Text { text: root.hint; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: start;
+                padding-top: 8px;
+                GlassButton { small: true; icon: Icons.refresh; text: @tr("Try again"); clicked => { root.retry(); } }
+            }
+        }
+    }
+}
+
+// Заготовка карточки на время загрузки: те же пропорции, по ней проходит мягкая волна света.
+// Сетка не «прыгает», когда приходят настоящие карточки: размеры совпадают.
+component SkeletonCard inherits Rectangle {
+    in property <int> index;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    background: Theme.card-surface;
+    clip: true;
+    // Общие часы приложения вместо animation-tick(): частота ограничена регулятором фона
+    property <float> phase: Theme.motion ? (Theme.clock / 1.6s + root.index * 0.12) - floor(Theme.clock / 1.6s + root.index * 0.12) : 0.5;
+    VerticalLayout {
+        Rectangle { height: self.width * 9 / 16; background: #FFFFFF08; }
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            Rectangle { width: 64px; height: 20px; border-radius: 10px; background: #FFFFFF0C; }
+            Rectangle { width: 60%; height: 14px; border-radius: 4px; background: #FFFFFF10; }
+            Rectangle { height: 10px; border-radius: 4px; background: #FFFFFF0A; }
+            Rectangle { width: 80%; height: 10px; border-radius: 4px; background: #FFFFFF0A; }
+            Rectangle { height: 18px; }
+        }
+    }
+    Rectangle {
+        width: parent.width * 0.6;
+        x: -self.width + root.phase * (parent.width + self.width);
+        background: @linear-gradient(100deg, #FFFFFF00 0%, #FFFFFF0B 50%, #FFFFFF00 100%);
+    }
+}
+
+export component LoadingState inherits VerticalLayout {
+    in property <string> text;
+    padding-top: 8px;
+    spacing: 16px;
+    property <bool> shown: false;
+    // Появление после первого кадра (значение из init Slint не анимирует)
+    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.base; delay: Theme.motion ? 80ms : 0ms; easing: Motion.standard; }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Spinner { size: 14px; stroke: 1.6px; tint: Theme.text-secondary; }
+        Text { text: root.text; font-size: 12.5px; color: Theme.text-secondary; vertical-alignment: center; }
+    }
+    HorizontalLayout {
+        spacing: 20px;
+        for i in 3: SkeletonCard { index: i; width: (root.width - 40px) / 3; }
+    }
+}
+
+// Общий каркас страницы каталога
+export component CatalogPage inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> searchable;
+    in-out property <string> query;
+    in property <string> count-text;
+    in property <[Section]> sections;
+    in property <bool> loading;
+    in property <string> error-title;
+    in property <string> error-message;
+    in property <string> error-hint;
+    in property <string> empty-title;
+    in property <string> empty-message;
+    in property <string> empty-action;
+    in property <bool> appear: true;
+    in property <string> flying-id;
+    callback search(string);
+    callback clear-search();
+    callback open(string);
+    callback origin(string, length, length, length, length);
+    callback more(int);
+    callback retry();
+    callback empty-activated();
+    callback quick(string, string, length, length);
+
+    spacing: 0;
+    PageHeader { title: root.title; subtitle: root.subtitle; }
+    if root.searchable: VerticalLayout {
+        spacing: 10px;
+        padding-bottom: 18px;
+        SearchBox {
+            width: min(520px, root.width);
+            text <=> root.query;
+            placeholder: @tr("Search by name");
+            clear-label: @tr("Clear search");
+            edited(t) => { root.search(t); }
+            escape => { root.clear-search(); }
+        }
+        if root.count-text != "": Text { text: root.count-text; font-size: 11.5px; color: Theme.text-muted; }
+    }
+    if root.loading: LoadingState { text: @tr("Loading catalog…"); }
+    if !root.loading && root.error-title != "": ErrorState {
+        title: root.error-title;
+        message: root.error-message;
+        hint: root.error-hint;
+        retry => { root.retry(); }
+    }
+    if !root.loading && root.error-title == "" && root.sections.length == 0: EmptyState {
+        title: root.empty-title;
+        message: root.empty-message;
+        action: root.empty-action;
+        activated => { root.empty-activated(); }
+    }
+    for section[i] in root.sections: VerticalLayout {
+        spacing: 0;
+        padding-bottom: 24px;
+        if section.header != "": SectionHeader { text: section.header; }
+        if section.header != "": Rectangle { height: 14px; }
+        CardGrid {
+            rows: section.rows;
+            appear: root.appear;
+            flying-id: root.flying-id;
+            open(id) => { root.open(id); }
+            origin(id, x, y, w, h) => { root.origin(id, x, y, w, h); }
+            quick(id, a, x, y) => { root.quick(id, a, x, y); }
+        }
+        if section.has-more: HorizontalLayout {
+            alignment: center;
+            padding-top: 20px;
+            GlassButton { small: true; text: @tr("Show more"); clicked => { root.more(i); } }
+        }
+    }
+    Rectangle { height: 16px; }
+}

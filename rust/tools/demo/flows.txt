@@ -1,0 +1,143 @@
+﻿# Сценарии интерфейса на демо-стенде:
+#   powershell -File tools\demo\snap.ps1 -FakeEditors "Photoshop=2025;After Effects=2025" -Script tools\demo\flows.txt
+# (скрипты и плагины демо требуют Photoshop и After Effects: без них установка не начнётся)
+# Сборка: cargo build -p eh-app --features ui-script (и eh-server)
+# Подпись с ~ ищется по вхождению; из одинаковых нажимается верхний по отрисовке элемент.
+
+note окно: область перетаскивания заголовка
+waitfor Главная
+metrics
+
+note гость: навигация и поиск
+click Скрипты
+waitfor Ресурсов: 3
+type Поиск по названию | batch
+waitfor Найдено: 1 из 3
+expect Batch Rename
+absent Auto Backup
+type Поиск по названию | нет-такого
+waitfor Найдено: 0 из 3
+snap 01-search-empty
+type Поиск по названию |
+waitfor Auto Backup
+
+note гость: скачивание и ручная установка
+click Batch Rename
+waitfor Назад в каталог
+click Скачать
+waitfor Показать в папке
+snap 02-downloaded
+click Установить
+waitfor Подтвердите установку
+key Escape
+gone Подтвердите установку
+click Установить
+waitfor Подтвердите установку
+click ~Установить
+waitfor Скопировать инструкции
+click Закрыть
+gone Скопировать инструкции
+
+note гость: избранное требует входа, Escape закрывает окно входа
+click Сохранить
+waitfor Вход в аккаунт
+key Escape
+gone Вход в аккаунт
+click Назад в каталог
+waitfor Auto Backup
+absent Админ-панель
+
+note пользователь: вход, избранное на сервере, админки нет
+login Тестер
+waitfor ~Тестер
+absent Админ-панель
+click Скрипты
+waitfor Ресурсов: 3
+click Batch Rename
+waitfor Назад в каталог
+notoasts
+click Сохранить
+waitfor Добавлено в сохранённые
+click Моя библиотека
+waitfor Batch Rename
+snap 03-library
+
+note пользователь: меню аккаунта и выход
+click ~Тестер
+waitfor Выйти из аккаунта
+snap 04-menu
+click Выйти из аккаунта
+waitfor Вход в аккаунт
+key Escape
+gone Вход в аккаунт
+waitfor Войти
+absent ~Тестер
+
+note владелец: админ-панель, действия со строками
+login Хозяин
+waitfor Админ-панель
+click Админ-панель
+waitfor Demo Studio
+snap 05-admin
+click Новая карточка
+waitfor Создать карточку
+click Создать карточку
+waitfor ~Проверьте форму
+snap 06-editor-errors
+type Название * | UI Test Card
+type Краткое описание * | Карточка из сценарной проверки
+click Создать карточку
+waitfor Карточка создана
+gone Создать карточку
+type ~Поиск по названию, описанию | UI Test
+waitfor UI Test Card
+absent Demo Studio
+snap 07-created
+
+note владелец: опубликовать, снять, дублировать, удалить (с подтверждением)
+click Опубликовать
+waitfor ~Файл недоступен
+type ~Поиск по названию, описанию | Batch Rename
+waitfor Batch Rename
+absent UI Test Card
+click Снять с публикации
+waitfor Карточка снята с публикации
+waitfor Опубликовать
+click Опубликовать
+waitfor Карточка опубликована
+type ~Поиск по названию, описанию | UI Test
+waitfor UI Test Card
+click Дублировать
+waitfor ~Копия
+wait 600
+snap 08-duplicated
+click Удалить
+waitfor Удалить карточку?
+snap 09-delete-confirm
+click Отмена
+gone Удалить карточку?
+click Удалить
+waitfor Удалить карточку?
+click ~Удалить
+waitfor Карточка удалена
+wait 800
+click Удалить
+waitfor Удалить карточку?
+click ~Удалить
+gone UI Test Card
+type ~Поиск по названию, описанию |
+waitfor Demo Studio
+
+note настройки: язык и переключатели
+click Настройки
+waitfor Язык интерфейса
+click English
+waitfor Interface language
+snap 10-settings-en
+click Русский
+waitfor Язык интерфейса
+click Анимации и живой фон
+wait 300
+snap 11-effects-off
+click Анимации и живой фон
+metrics

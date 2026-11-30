@@ -1,0 +1,78 @@
+# Быстрые действия карточек на изолированном стенде (AutoFix — две версии, Glow Lite —
+# плагин в подменённом After Effects). Наведение ничего не скачивает; установка и удаление —
+# только по кнопке и через те же окна подтверждения.
+#   powershell -File tools\demo\snap.ps1 -DemoInstaller -FakeEditors "After Effects=2024" -Script tools\demo\quick-flow.txt
+
+stoponfail
+timeout 20000
+note --- наведение и быстрые движения курсора: ничего не запускается
+waitfor Главная
+login Тестер
+waitfor ~Тестер
+page programs
+wait 1200
+hoverat Demo Installer 0.5 0.3
+wait 120
+hoverat AutoFix 0.5 0.3
+wait 60
+hoverat Demo Installer 0.2 0.8
+wait 60
+hoverat AutoFix 0.8 0.2
+wait 600
+snap 700-hover-install
+expect Установить …
+nojobs
+
+note --- «Установить» с выбором версии: меню версий, затем обычное подтверждение запуска
+click Установить …
+waitfor Какую версию установить?
+snap 701-version-menu
+click ~RePack by TestBuilder
+waitfor Запустить установщик?
+click Запустить
+waitfor ~Установка
+snap 702-card-busy
+
+note --- смена раздела во время установки: задача идёт дальше
+page all
+wait 800
+page programs
+wait 900
+timeout 60000
+hoverat AutoFix 0.5 0.3
+waitfor Переустановить
+wait 600
+snap 703-card-installed
+timeout 20000
+
+note --- «Удалить» с карточки: одна установленная версия — сразу подтверждение
+click Удалить
+waitfor Удалить «AutoFix 1.0»?
+click Удалить
+timeout 60000
+waitfor ~Удаление
+snap 704-card-uninstalling
+hoverat AutoFix 0.5 0.3
+waitfor Установить …
+wait 600
+snap 705-card-removed
+timeout 20000
+
+note --- плагин одной версии: «Установить» без меню
+page plugins
+wait 1200
+hoverat Glow Lite 0.5 0.3
+wait 500
+click Установить
+timeout 30000
+hoverat Glow Lite 0.5 0.3
+waitfor Переустановить
+wait 600
+snap 706-plugin-installed
+click Удалить
+waitfor Удалить «Glow Lite»?
+click Удалить
+hoverat Glow Lite 0.5 0.3
+waitfor Установить
+wait 600
+snap 707-plugin-removed

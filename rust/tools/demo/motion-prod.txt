@@ -1,0 +1,12 @@
+page programs
+waitfor Adobe Photoshop
+wait 2500
+frames phov 8 30 | hover Adobe Photoshop
+wait 1200
+frames popen 12 25 | clickc Adobe Photoshop
+wait 1500
+snap 140-prod-detail
+frames pback 10 25 | clickc Назад в каталог
+wait 800
+snap 141-prod-back
+nojobs

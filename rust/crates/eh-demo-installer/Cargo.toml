@@ -10,4 +10,4 @@ publish = false
 name = "DemoApp-Setup"
 path = "src/main.rs"
 [target.'cfg(windows)'.dependencies]
-winreg = "0.55"
+winreg = "0.56"

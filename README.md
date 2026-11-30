@@ -1,5 +1,7 @@
 # Editor Helper
 
+**Русский** · [English](README.en.md)
+
 **Каталог инструментов для видеомонтажа и motion-дизайна.** Программы, плагины,
 скрипты и пресеты для After Effects, Premiere Pro, Photoshop, DaVinci Resolve и других
 редакторов — в одном приложении для Windows, с установкой в один клик.

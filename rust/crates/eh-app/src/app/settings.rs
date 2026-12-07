@@ -14,9 +14,8 @@ use std::time::Duration;
 
 use eh_client::cancel::CancelFlag;
 use eh_client::rollout::{self, RolloutMemory};
-use eh_client::updates::{UpdateRelease, UpdateService};
+use eh_client::updates::{ChannelLimits, Choice, Limits, UpdateRelease, UpdateService};
 use eh_shared::update_policy::{Decision, RollbackOrder};
-use eh_shared::SemVer;
 
 use super::{download_folder, post, App};
 use crate::strings::{is_russian, l, lf};
@@ -37,8 +36,7 @@ fn t(ru: &str, en: &str) -> String {
 #[derive(Default)]
 pub struct UpdateCtl {
     pub busy: bool,
-    pub status: String,
-    pub detail: String,
+    pub status: UpdateStatus,
     pub pending: Option<UpdateRelease>,
     pub beta: bool,
     pub cancel: Option<CancelFlag>,
@@ -51,6 +49,51 @@ pub struct UpdateCtl {
     pub next_check: Option<std::time::Instant>,
     /// Идёт фоновая проверка обновлений установленного
     pub packages_busy: bool,
+    /// О какой версии уже записано «предложено старше установленной»
+    pub downgrade_noted: Option<String>,
+    /// Сервер сообщал, что один из списков релизов недоступен
+    pub sources_missing: bool,
+}
+
+/// Состояние блока «Обновления». Текст собирается при отрисовке, поэтому после смены
+/// языка строка сразу на новом языке, а не ждёт следующей проверки.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum UpdateStatus {
+    #[default]
+    Idle,
+    Checking,
+    Available {
+        version: String,
+        current: String,
+    },
+    UpToDate {
+        current: String,
+        beta: bool,
+    },
+    CheckFailed(String),
+    Downloading,
+    Starting,
+    Failed(String),
+}
+
+impl UpdateStatus {
+    /// Строка состояния и пояснение под ней.
+    pub fn texts(&self) -> (String, String) {
+        let installed = || lf("Current version: {0}", &[&UpdateService::current_version()]);
+        match self {
+            Self::Idle => (installed(), l("No check has been run in this session.")),
+            Self::Checking => (l("Checking for updates…"), String::new()),
+            Self::Available { version, current } => (lf("Version {0} is available", &[version]), lf("Current version: {0}", &[current])),
+            Self::UpToDate { current, beta } => (
+                lf("No updates — version {0} is current.", &[current]),
+                if *beta { l("Beta channel is on: access granted by the administrator.") } else { String::new() },
+            ),
+            Self::CheckFailed(error) => (lf("Could not check for updates: {0}", &[error]), String::new()),
+            Self::Downloading => (l("Downloading update…"), installed()),
+            Self::Starting => (l("Update downloaded and verified. Starting the installer…"), installed()),
+            Self::Failed(message) => (message.clone(), installed()),
+        }
+    }
 }
 
 /// Шаг фоновых проверок.
@@ -168,23 +211,21 @@ pub fn check_updates(app: &Rc<App>, manual: bool) {
         let mut u = app.update.borrow_mut();
         u.busy = true;
         if manual {
-            u.status = l("Checking for updates…");
-            u.detail.clear();
+            u.status = UpdateStatus::Checking;
         }
     }
     app.render_settings();
     app.rt.spawn(async move {
         // Канал всегда beta: сервер отдаёт бету только аккаунтам с доступом
         let result = svc.check(true).await;
-        // Подписанная политика: пауза, проблемные версии, команда отката
-        let policy = match &result {
-            Ok(c) => {
-                let channel = if c.beta_allowed { "beta" } else { "stable" }.to_string();
-                let p = svc.policy(&channel).await;
-                Some((channel, p))
+        // Подписанные политики: пауза, проблемные версии, команда отката. Stable-канал
+        // касается всех, бета — ещё и тестировщиков: им приходят релизы обоих каналов
+        let mut policies = vec![];
+        if let Ok(c) = &result {
+            for channel in c.policy_channels() {
+                policies.push((channel.to_string(), svc.policy(channel).await));
             }
-            Err(_) => None,
-        };
+        }
         // Итог прошлой работы обновлятора — на сервер, для статистики отката
         if let Some(previous) = rollout::take_result(&eh_client::paths::user_data()) {
             svc.report(&previous).await;
@@ -192,20 +233,20 @@ pub fn check_updates(app: &Rc<App>, manual: bool) {
         post(move |app| {
             let current = UpdateService::current_version();
             let mut offer = None;
-            let (paused, blocked) = match policy {
-                Some((channel, Ok(Some(signed)))) => match apply_policy(app, &channel, &signed, &current) {
-                    PolicyOutcome::Rollback => {
-                        app.update.borrow_mut().busy = false;
-                        return;
-                    }
-                    PolicyOutcome::Limits(paused, blocked) => (paused, blocked),
-                },
-                Some((_, Err(e))) => {
-                    eh_client::crash_log::write("policy", &e);
-                    (false, vec![])
+            let mut limits = Limits::default();
+            for (channel, policy) in policies {
+                match policy {
+                    Ok(Some(signed)) => match apply_policy(app, &channel, &signed, &current) {
+                        PolicyOutcome::Rollback => {
+                            app.update.borrow_mut().busy = false;
+                            return;
+                        }
+                        PolicyOutcome::Limits(paused, blocked) => *limits.channel_mut(&channel) = ChannelLimits { paused, blocked },
+                    },
+                    Ok(None) => {}
+                    Err(e) => eh_client::crash_log::write("policy", &e),
                 }
-                _ => (false, vec![]),
-            };
+            }
             // Итог для фоновых проверок: отступ после ошибок, время последней удачной
             match &result {
                 Ok(_) => {
@@ -235,27 +276,38 @@ pub fn check_updates(app: &Rc<App>, manual: bool) {
                 match result {
                     Ok(check) => {
                         u.beta = check.beta_allowed;
+                        if check.beta_unavailable != u.sources_missing {
+                            u.sources_missing = check.beta_unavailable;
+                            if check.beta_unavailable {
+                                eh_shared::diagnostics::warn("updates", "The server could not read one of the release lists: only the rest is offered");
+                            }
+                        }
                         // Остановленная раздача и проблемные версии не предлагаются, даже
-                        // если сервер их почему-то прислал
-                        let allowed = |c: &&UpdateRelease| !paused && !blocked.iter().any(|b| SemVer::parse(b).zip(SemVer::parse(&c.version)).is_some_and(|(x, y)| x == y));
-                        match check.candidate().filter(|c| SemVer::is_newer(&c.version, &current)).filter(allowed).cloned() {
-                            Some(c) => {
-                                u.status = lf("Version {0} is available", &[&c.version]);
-                                u.detail = lf("Current version: {0}", &[&current]);
+                        // если сервер их почему-то прислал; назад версия не идёт
+                        match check.choose(&current, &limits) {
+                            Choice::Update(c) => {
+                                u.status = UpdateStatus::Available { version: c.version.clone(), current: current.clone() };
                                 u.pending = Some(c.clone());
                                 found = Some(c.version.clone());
                                 offer = Some(c);
                             }
-                            None => {
+                            Choice::UpToDate { older } => {
                                 u.pending = None;
-                                u.status = lf("No updates — version {0} is current.", &[&current]);
-                                u.detail = if check.beta_allowed { l("Beta channel is on: access granted by the administrator.") } else { String::new() };
+                                u.status = UpdateStatus::UpToDate { current: current.clone(), beta: check.beta_allowed };
+                                // одна запись на версию, а не каждые десять минут
+                                if let Some(older) = older.filter(|o| u.downgrade_noted.as_deref() != Some(o.version.as_str())) {
+                                    eh_shared::diagnostics::warn(
+                                        "updates",
+                                        &format!("Newest offered release {} ({}) is older than installed {current}: downgrade skipped", older.version, older.channel),
+                                    );
+                                    u.downgrade_noted = Some(older.version);
+                                }
                             }
                         }
                     }
                     Err(e) => {
                         if manual {
-                            u.status = lf("Could not check for updates: {0}", &[&e]);
+                            u.status = UpdateStatus::CheckFailed(e.to_string());
                         }
                     }
                 }
@@ -374,11 +426,21 @@ fn start_rollback(app: &Rc<App>, order: RollbackOrder, channel: String) {
             if let Some(c) = app.update.borrow().cancel.clone() {
                 c.cancel();
             }
-            app.installs.cancel_all(Duration::from_secs(2));
+            app.installs.suspend_all(Duration::from_secs(2));
             let _ = slint::quit_event_loop();
         }
     });
     download_and_run(app, release, true, Some((order, channel)));
+}
+
+/// Описание релиза на языке интерфейса.
+fn notes_text(release: &UpdateRelease) -> String {
+    let notes = release.notes_for(!is_russian());
+    if notes.trim().is_empty() {
+        l("No release notes attached to this release.")
+    } else {
+        notes.to_string()
+    }
 }
 
 fn show_update_dialog(app: &Rc<App>, release: UpdateRelease) {
@@ -389,7 +451,7 @@ fn show_update_dialog(app: &Rc<App>, release: UpdateRelease) {
     let ui = app.ui();
     ui.set_update_dialog_current(UpdateService::current_version().into());
     ui.set_update_dialog_next(format!("{}{}", release.version, if release.prerelease { t(" (предрелиз)", " (pre-release)") } else { String::new() }).into());
-    ui.set_update_dialog_notes(if release.notes.trim().is_empty() { l("No release notes attached to this release.") } else { release.notes.clone() }.into());
+    ui.set_update_dialog_notes(notes_text(&release).into());
     ui.set_update_dialog_progress_text(Default::default());
     ui.set_update_dialog_progress(0.0);
     ui.set_update_dialog_busy(false);
@@ -408,7 +470,7 @@ fn show_update_dialog(app: &Rc<App>, release: UpdateRelease) {
             if let Some(c) = app.update.borrow().cancel.clone() {
                 c.cancel();
             }
-            app.installs.cancel_all(Duration::from_secs(2));
+            app.installs.suspend_all(Duration::from_secs(2));
             let _ = slint::quit_event_loop();
         }
     });
@@ -439,7 +501,7 @@ fn download_and_run(app: &Rc<App>, release: UpdateRelease, from_dialog: bool, ro
         u.downloading = true;
         u.progress = 0.0;
         u.cancel = Some(cancel.clone());
-        u.status = l("Downloading update…");
+        u.status = UpdateStatus::Downloading;
     }
     let ui = app.ui();
     if from_dialog {
@@ -485,7 +547,7 @@ fn download_and_run(app: &Rc<App>, release: UpdateRelease, from_dialog: bool, ro
                     ui.set_update_dialog_progress_text(
                         t("Проверка… целостность подтверждена. Установка — приложение закроется", "Verified. Installing — the app will close").into(),
                     );
-                    app.update.borrow_mut().status = l("Update downloaded and verified. Starting the installer…");
+                    app.update.borrow_mut().status = UpdateStatus::Starting;
                     app.render_settings();
                     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
                     let weak = Rc::downgrade(app);
@@ -498,7 +560,7 @@ fn download_and_run(app: &Rc<App>, release: UpdateRelease, from_dialog: bool, ro
                                 let data = eh_client::paths::user_data();
                                 let (id, kind, channel) = match &rollback {
                                     Some((order, channel)) => (order.id.clone(), "rollback", channel.clone()),
-                                    None => (format!("update-{}", release.version), "update", if release.prerelease { "beta" } else { "stable" }.to_string()),
+                                    None => (format!("update-{}", release.version), "update", if release.channel == "beta" { "beta" } else { "stable" }.to_string()),
                                 };
                                 let job = eh_shared::update_job::UpdaterJob {
                                     id: id.clone(),
@@ -528,7 +590,7 @@ fn download_and_run(app: &Rc<App>, release: UpdateRelease, from_dialog: bool, ro
                         match launched {
                             Ok(()) => {
                                 if let Some(app) = weak.upgrade() {
-                                    app.installs.cancel_all(Duration::from_secs(2));
+                                    app.installs.suspend_all(Duration::from_secs(2));
                                 }
                                 let _ = slint::quit_event_loop();
                             }
@@ -559,7 +621,7 @@ fn reset_after_failure(app: &Rc<App>, message: &str) {
         let mut u = app.update.borrow_mut();
         u.downloading = false;
         u.cancel = None;
-        u.status = message.to_string();
+        u.status = UpdateStatus::Failed(message.to_string());
     }
     let ui = app.ui();
     ui.set_update_dialog_busy(false);
@@ -611,16 +673,17 @@ impl App {
         ui.set_settings(data);
 
         let u = self.update.borrow();
+        let (status, detail) = u.status.texts();
         let signed_in = self.session.borrow().as_ref().is_some_and(|s| s.is_authenticated());
         ui.set_update(UpdateState {
             signed_in,
             busy: u.busy,
-            status: if u.status.is_empty() { lf("Current version: {0}", &[&UpdateService::current_version()]) } else { u.status.clone() }.into(),
-            detail: if u.status.is_empty() { l("No check has been run in this session.") } else { u.detail.clone() }.into(),
+            status: status.into(),
+            detail: detail.into(),
             notes: u
                 .pending
                 .as_ref()
-                .map(|p| if p.notes.trim().is_empty() { l("No release notes attached to this release.") } else { p.notes.clone() })
+                .map(notes_text)
                 .unwrap_or_default()
                 .into(),
             available: u.pending.is_some(),

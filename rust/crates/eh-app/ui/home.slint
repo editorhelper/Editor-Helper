@@ -506,7 +506,7 @@ export component HomePage inherits VerticalLayout {
     callback origin(string, length, length, length, length);
     callback open(string);
     callback open-update(string);
-    callback quick(string, string, length, length);
+    callback quick(string, string, length, length, length);
 
     spacing: 0;
     property <bool> shown: false;
@@ -640,7 +640,7 @@ export component HomePage inherits VerticalLayout {
             flying-id: root.flying-id;
             open(id) => { root.open(id); }
             origin(id, x, y, w, h) => { root.origin(id, x, y, w, h); }
-            quick(id, a, x, y) => { root.quick(id, a, x, y); }
+            quick(id, a, x, t, b) => { root.quick(id, a, x, t, b); }
         }
         if root.state == 2: ErrorState {
             padding-top: 0;

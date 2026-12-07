@@ -24,3 +24,16 @@
 - deep-glow.png — звезда света с ореолом.
 - shadow-studio.png — объект с длинной тенью и источник света.
 - x264vfw.png — кадр плёнки и поток (логотип x264 есть только мелким растром).
+- saber.png — световой клинок с ореолом и рукоятью (в установщике Saber 1.0.40 только фото 128 px).
+- color-vibrance.png — три цветовых круга (у VC Color Vibrance значка нет).
+- fxaa.png — круг: слева лесенка пикселей, справа гладкий край (у FXAA значка нет).
+
+Импорт Telegram 03.12.2026:
+- continuum.png — ресурсы Continuum_2024_Adobe_17_0_2_Windows.exe, прочитаны без запуска.
+- mocha-pro.png — ресурсы Boris FX Mocha Pro 2024 Adobe v11.0 CE.exe, прочитаны без запуска.
+- bevelizer.png — оригинальный знак Dragoy: https://aescripts.com/media/author/author_media/dragoy/products/Bevelizer/bevelizer-logo-w-1.png
+- aftercodecs, autosway, ballpoint, clearplus, crossphere-bokeh, crt-emulator,
+  filmconvert-nitrate, glitchify, heat-distortion, influx, jpeg-glitch, magic-bullet-looks,
+  newton, omino-suite, optical-flares, pixdither, polytrace, shooter-suite, signal, twitch,
+  twixtor — отдельные символы Editor Helper по назначению инструментов.
+  Это не официальные логотипы. Исходники: ../icons-src/*.svg; генератор: tools/catalog/make-plugin-icons.py.

@@ -103,6 +103,43 @@ pub struct ResourceLink {
     pub label: String,
     #[serde(deserialize_with = "null_default")]
     pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label_en: Option<String>,
+}
+
+impl ResourceLink {
+    /// Подпись на языке интерфейса.
+    pub fn shown_label(&self) -> &str {
+        self.label_in(crate::lang::english())
+    }
+
+    pub fn label_in(&self, english: bool) -> &str {
+        self.label_en.as_deref().filter(|l| english && !l.trim().is_empty()).unwrap_or(&self.label)
+    }
+}
+
+/// Тексты карточки на выбранном языке.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShownTexts<'a> {
+    pub description: &'a str,
+    pub long_description: Option<&'a str>,
+    pub category: &'a str,
+    pub author: Option<&'a str>,
+    pub tags: &'a [String],
+}
+
+/// Тексты карточки на английском. Пустое поле — перевода нет, показывается основное.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ResourceTexts {
+    #[serde(deserialize_with = "null_default")]
+    pub description: String,
+    pub long_description: Option<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub category: String,
+    pub author: Option<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -255,6 +292,9 @@ pub struct Resource {
     pub author: Option<String>,
     #[serde(deserialize_with = "null_default")]
     pub tags: Vec<String>,
+    /// Английские тексты; у старого сервера и в старом кэше их нет.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub en: Option<ResourceTexts>,
     pub file_name: Option<String>,
     pub file_size: i64,
     pub download_url: Option<String>,
@@ -271,6 +311,7 @@ pub struct Resource {
     pub updated_at: DateTime<Utc>,
     pub is_featured: bool,
     pub is_free: bool,
+    pub owner_only: bool,
     pub checksum: Option<String>,
     pub package: Option<ResourcePackage>,
     #[serde(deserialize_with = "null_default")]
@@ -296,6 +337,7 @@ impl Default for Resource {
             version: "1.0.0".into(),
             author: None,
             tags: vec![],
+            en: None,
             file_name: None,
             file_size: 0,
             download_url: None,
@@ -307,6 +349,7 @@ impl Default for Resource {
             updated_at: DateTime::<Utc>::MIN_UTC,
             is_featured: false,
             is_free: true,
+            owner_only: false,
             checksum: None,
             package: None,
             packages: vec![],
@@ -315,9 +358,60 @@ impl Default for Resource {
     }
 }
 
+fn cyrillic(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, '\u{0400}'..='\u{04FF}'))
+}
+
 impl Resource {
     pub fn resource_type(&self) -> ResourceType {
         self.kind.unwrap_or(self.compat_type)
+    }
+
+    /// Тексты карточки на языке интерфейса; перевода нет — основное поле.
+    pub fn shown(&self) -> ShownTexts<'_> {
+        self.texts_in(crate::lang::english())
+    }
+
+    pub fn texts_in(&self, english: bool) -> ShownTexts<'_> {
+        let en = self.en.as_ref().filter(|_| english);
+        let filled = |s: &&str| !s.trim().is_empty();
+        ShownTexts {
+            description: en.map(|e| e.description.as_str()).filter(filled).unwrap_or(&self.description),
+            long_description: en.and_then(|e| e.long_description.as_deref()).filter(filled).or(self.long_description.as_deref()),
+            category: en.map(|e| e.category.as_str()).filter(filled).unwrap_or(&self.category),
+            author: en.and_then(|e| e.author.as_deref()).filter(filled).or(self.author.as_deref()),
+            tags: en.map(|e| e.tags.as_slice()).filter(|t| !t.is_empty()).unwrap_or(&self.tags),
+        }
+    }
+
+    /// Поля, которые в английском интерфейсе остались бы русскими.
+    pub fn untranslated(&self) -> Vec<&'static str> {
+        let empty = ResourceTexts::default();
+        let en = self.en.as_ref().unwrap_or(&empty);
+        let mut out = vec![];
+        if cyrillic(&self.description) && en.description.trim().is_empty() {
+            out.push("description");
+        }
+        if self.long_description.as_deref().is_some_and(cyrillic) && en.long_description.as_deref().unwrap_or("").trim().is_empty() {
+            out.push("longDescription");
+        }
+        if cyrillic(&self.category) && en.category.trim().is_empty() {
+            out.push("category");
+        }
+        if self.author.as_deref().is_some_and(cyrillic) && en.author.as_deref().unwrap_or("").trim().is_empty() {
+            out.push("author");
+        }
+        if self.tags.iter().any(|t| cyrillic(t)) && en.tags.is_empty() {
+            out.push("tags");
+        }
+        if self.links.iter().any(|l| cyrillic(&l.label) && l.label_en.as_deref().unwrap_or("").trim().is_empty()) {
+            out.push("links");
+        }
+        let texts = [en.description.as_str(), en.long_description.as_deref().unwrap_or(""), en.category.as_str(), en.author.as_deref().unwrap_or("")];
+        if texts.iter().any(|t| cyrillic(t)) || en.tags.iter().any(|t| cyrillic(t)) || self.links.iter().any(|l| l.label_en.as_deref().is_some_and(cyrillic)) {
+            out.push("en");
+        }
+        out
     }
 
     /// Версии для установки: список с сервера или единственный основной пакет.

@@ -22,6 +22,10 @@ mod window;
 
 slint::include_modules!();
 
+// те же, что preferred- и min- размеры MainWindow в app.slint
+const WINDOW_PREFERRED: (f64, f64) = (1400.0, 860.0);
+const WINDOW_MIN: (f64, f64) = (900.0, 520.0);
+
 fn main() {
     perf::startup_stage("main");
     eh_shared::diagnostics::init(if std::env::args().nth(1).is_some_and(|s| s.starts_with("--eh-")) { "installer.log" } else { "editor-helper.log" });
@@ -90,7 +94,7 @@ fn main() {
         Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?))
     });
     let maximized = std::env::var_os("EH_WINDOW_MAXIMIZED").is_some_and(|v| v == "1");
-    if no_activate || position.is_some() || size.is_some() || maximized {
+    if no_activate || position.is_some() || size.is_some() {
         selector = selector.with_winit_window_attributes_hook(move |mut attrs| {
             if no_activate {
                 attrs = attrs.with_active(false);
@@ -100,9 +104,6 @@ fn main() {
             }
             if let Some((w, h)) = size {
                 attrs = attrs.with_inner_size(slint::winit_030::winit::dpi::LogicalSize::new(w, h));
-            }
-            if maximized {
-                attrs = attrs.with_maximized(true);
             }
             attrs
         });
@@ -123,6 +124,23 @@ fn main() {
     perf::startup_stage("window_created");
     let app = app::App::start(&ui, runtime.handle().clone());
 
+    // размер под монитор до показа: 1400×860 не влезает при 150% и на 1366×768
+    if size.is_none() && !maximized {
+        if let Some((work, monitor_scale)) = window::work_area(position) {
+            // масштаб, заданный Slint вручную, важнее масштаба монитора
+            let scale = std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or(monitor_scale);
+            let (fit, centered) = window::fit_initial(WINDOW_PREFERRED, WINDOW_MIN, work, scale);
+            ui.window().set_size(slint::LogicalSize::new(fit.0 as f32, fit.1 as f32));
+            if position.is_none() {
+                ui.window().set_position(slint::PhysicalPosition::new(centered.0, centered.1));
+            }
+            let at = position.unwrap_or(centered);
+            eh_shared::diagnostics::info(
+                "window.geometry",
+                &format!("initial {}x{} at {},{} (work area {}x{}, scale {scale:.2})", fit.0, fit.1, at.0, at.1, work.2, work.3),
+            );
+        }
+    }
     ui.show().expect("показ окна");
     perf::startup_stage("show_requested");
     // winit создаёт настоящее окно только внутри цикла событий: HWND для подкласса

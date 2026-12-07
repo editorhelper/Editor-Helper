@@ -258,6 +258,49 @@ mod imp {
         true
     }
 
+    /// Геометрия окна по данным Windows: (окно w×h, клиентская область w×h, dpi, развёрнуто),
+    /// физические пиксели.
+    pub fn geometry(hwnd: isize) -> Option<((i32, i32), (i32, i32), u32, bool)> {
+        let hwnd = hwnd as HWND;
+        let mut w = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut c = w;
+        // SAFETY: чтение прямоугольников собственного окна
+        let ok = unsafe { GetWindowRect(hwnd, &mut w) != 0 && GetClientRect(hwnd, &mut c) != 0 };
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+        ok.then_some(((w.right - w.left, w.bottom - w.top), (c.right - c.left, c.bottom - c.top), dpi, is_zoomed(hwnd)))
+    }
+
+    /// Рабочая область монитора (x, y, w, h в физических пикселях) и его масштаб:
+    /// монитор под `point`, без него — под курсором.
+    pub fn work_area(point: Option<(i32, i32)>) -> Option<((i32, i32, i32, i32), f64)> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+        let mut pt = POINT { x: 0, y: 0 };
+        match point {
+            Some((x, y)) => pt = POINT { x, y },
+            // SAFETY: запись позиции курсора в локальную структуру
+            None => unsafe {
+                GetCursorPos(&mut pt);
+            },
+        }
+        // SAFETY: чтение сведений о мониторе в локальные структуры с верным cbSize
+        unsafe {
+            let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(monitor, &mut info) == 0 {
+                return None;
+            }
+            let (mut dpi, mut dpi_y) = (96u32, 96u32);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) != 0 || dpi == 0 {
+                dpi = 96;
+            }
+            let r = info.rcWork;
+            Some(((r.left, r.top, r.right - r.left, r.bottom - r.top), dpi as f64 / 96.0))
+        }
+    }
+
     /// Мигание кнопки на панели задач, пока окно не в фокусе (установке нужно внимание).
     pub fn flash(hwnd: isize, on: bool) {
         let info = FLASHWINFO {
@@ -293,6 +336,7 @@ mod imp {
     }
 
     /// Сценарий: попросить окно повторить системное перемещение (см. WM_SIMULATE_MOVE).
+    #[cfg(feature = "ui-script")]
     pub fn request_simulated_move(hwnd: isize, duration: std::time::Duration, resize: bool) {
         // SAFETY: сообщение собственному окну
         unsafe { PostMessageW(hwnd as HWND, WM_SIMULATE_MOVE, duration.as_millis() as usize, resize as isize) };
@@ -356,6 +400,12 @@ mod imp {
     pub fn install(_hwnd: isize) -> bool {
         false
     }
+    pub fn geometry(_hwnd: isize) -> Option<((i32, i32), (i32, i32), u32, bool)> {
+        None
+    }
+    pub fn work_area(_point: Option<(i32, i32)>) -> Option<((i32, i32, i32, i32), f64)> {
+        None
+    }
     pub fn flash(_hwnd: isize, _on: bool) {}
     pub fn prefers_reduced_motion() -> bool {
         false
@@ -367,6 +417,18 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// Начальное окно: желаемый размер, ужатый до рабочей области (с полями), но не меньше
+/// минимального, и его позиция по центру области. Размер логический, позиция физическая.
+pub fn fit_initial(preferred: (f64, f64), min: (f64, f64), work: (i32, i32, i32, i32), scale: f64) -> ((f64, f64), (i32, i32)) {
+    // поля, чтобы окно не упиралось в края экрана и панель задач
+    const SHARE: f64 = 0.94;
+    let fit = |want: f64, least: f64, room: i32| (want.min(room as f64 / scale * SHARE)).max(least).floor();
+    let size = (fit(preferred.0, min.0, work.2), fit(preferred.1, min.1, work.3));
+    let place = |origin: i32, room: i32, len: f64| origin + ((room as f64 - len * scale) / 2.0).max(0.0).round() as i32;
+    (size, (place(work.0, work.2, size.0), place(work.1, work.3, size.1)))
+}
+
 
 /// HWND окна Slint.
 pub fn hwnd_of(window: &slint::Window) -> Option<isize> {

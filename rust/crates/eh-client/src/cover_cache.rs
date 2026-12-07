@@ -83,6 +83,40 @@ impl CoverCache {
         Some(CachedCover { bytes, stale: time < metadata.checked || time.saturating_sub(metadata.checked) >= self.ttl.as_secs() })
     }
 
+    /// Приватная обложка: авторизованный запрос без сохранения на диск.
+    pub async fn load_private(&self, url: &str, session: &crate::session::SessionService) -> Result<Vec<u8>, String> {
+        if !crate::session::is_secure_url(url)
+            || !crate::session::same_origin(url, session.base_url())
+            || !session.is_authenticated()
+            || !session.current_user().is_some_and(|u| u.is_owner())
+        {
+            return Err("private cover requires Owner".into());
+        }
+        let token = session.token();
+        let _slot = self.slots.acquire().await.map_err(|_| "cover queue closed")?;
+        let mut response = session.authorize(self.http.get(url)).send().await.map_err(|e| e.without_url().to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("cover HTTP {}", response.status().as_u16()));
+        }
+        if response.content_length().is_some_and(|n| n > MAX_IMAGE_BYTES as u64) {
+            return Err("cover size limit".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.without_url().to_string())? {
+            if bytes.len().saturating_add(chunk.len()) > MAX_IMAGE_BYTES {
+                return Err("cover size limit".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if session.token() != token || !session.is_authenticated() || !session.current_user().is_some_and(|u| u.is_owner()) {
+            return Err("private cover account changed".into());
+        }
+        if bytes.is_empty() {
+            return Err("empty cover".into());
+        }
+        Ok(bytes)
+    }
+
     /// Per-source lock deduplicates concurrent requests. Failed requests don't poison the cache.
     pub async fn load(&self, url: &str) -> Result<Vec<u8>, String> {
         if !crate::session::is_secure_url(url) {

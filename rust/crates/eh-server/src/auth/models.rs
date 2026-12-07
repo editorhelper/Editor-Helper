@@ -99,20 +99,11 @@ pub enum TelegramAuthOutcome {
     NeedDevice,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoginCodeResult {
-    Confirmed,
-    WrongCode,
-    Locked,
-    NotFound,
-}
-
 /// Что произошло, когда пользователь нажал Start в боте по ссылке входа.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartOutcome {
     Confirmed,
     AskConfirm,
-    NeedsNumber,
     DeviceMismatch,
     Blocked,
     NotFound,
@@ -122,15 +113,16 @@ pub enum StartOutcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TelegramStartResult {
     pub outcome: StartOutcome,
-    pub number: Option<i32>,
     pub device_label: Option<String>,
     pub request_ip: Option<String>,
     pub bound_device_label: Option<String>,
+    /// Первый вход в аккаунт на этом компьютере (устройство ещё не привязано).
+    pub new_device: bool,
 }
 
 impl TelegramStartResult {
     pub fn of(outcome: StartOutcome) -> Self {
-        TelegramStartResult { outcome, number: None, device_label: None, request_ip: None, bound_device_label: None }
+        TelegramStartResult { outcome, device_label: None, request_ip: None, bound_device_label: None, new_device: false }
     }
 }
 
@@ -138,7 +130,6 @@ impl TelegramStartResult {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TelegramLoginState {
     pub status: &'static str,
-    pub number: Option<i32>,
     pub reason: Option<String>,
     pub expires_at: DateTime<Utc>,
 }

@@ -1,12 +1,12 @@
-//! Удаление установленной версии — одна точка входа для страницы программы, быстрых
-//! действий карточки и раздела «Установлено». Порядок всегда один: найти способ (план
-//! строится в фоне — он читает реестр), спросить пользователя с перечнем того, что будет
-//! удалено, и только после «Удалить» отдать задачу менеджеру. Удалённой версия станет,
-//! когда это подтвердит повторная проверка (см. `eh_client::install::uninstaller`).
+//! Удаление установленной версии — одна точка входа для страницы программы и быстрых
+//! действий карточки. Порядок всегда один: найти способ (план строится в фоне — он читает
+//! реестр), спросить пользователя с перечнем того, что будет удалено, и только после
+//! «Удалить» отдать задачу менеджеру. Удалённой версия станет, когда это подтвердит
+//! повторная проверка (см. `eh_client::install::uninstaller`).
 //!
 //! Нет деинсталлятора или он не справился — предлагается ручное удаление: отдельное
-//! предупреждение, перечень пунктов с галочками, резервная копия и отчёт о том, что
-//! удалено, что нет и что оставлено (`eh_client::install::manual_uninstall`).
+//! предупреждение, перечень пунктов с галочками и отчёт о том, что удалено, что нет и
+//! что оставлено (`eh_client::install::manual_uninstall`). Резервных копий нет.
 
 use std::rc::Rc;
 
@@ -28,7 +28,7 @@ fn t(ru: &str, en: &str) -> String {
 impl App {
     /// Быстрое действие с карточки каталога. Ничего не начинает без нажатия и подтверждения:
     /// одна версия — сразу те же окна, что на странице программы; несколько — меню версий.
-    pub fn card_quick(self: &Rc<Self>, id: &str, action: &str, x: f32, y: f32) {
+    pub fn card_quick(self: &Rc<Self>, id: &str, action: &str, x: f32, top: f32, below: f32) {
         let Some(card) = self.resources.borrow().as_ref().and_then(|all| all.iter().find(|r| r.id == id).cloned()) else { return };
         if self.card_busy(&card) {
             return;
@@ -80,7 +80,7 @@ impl App {
                     .collect();
                 let action = action.to_string();
                 let title = card.title.clone();
-                self.show_menu(&header, &title, items, x, y, move |app, chosen| {
+                self.show_menu_at(&header, &title, items, x, top, below, move |app, chosen| {
                     let Some(p) = card.install_packages().into_iter().find(|p| p.id == chosen) else { return };
                     let v = card.for_package(&p);
                     run(app, card.clone(), v, &action);
@@ -127,8 +127,8 @@ impl App {
                 &format!(
                     "{reason}\n\n{}",
                     t(
-                        "Editor Helper может удалить программу вручную: сначала покажет, что именно удалит, и сохранит резервную копию.",
-                        "Editor Helper can remove the program manually: it will first show exactly what it will remove and keep a backup."
+                        "Editor Helper может удалить программу вручную: сначала покажет, что именно удалит.",
+                        "Editor Helper can remove the program manually: it will first show exactly what it will remove."
                     )
                 ),
                 &t("Удалить вручную…", "Remove manually…"),
@@ -198,7 +198,6 @@ impl App {
                 app.installs.start_uninstall(variant, several, plan);
                 app.render_detail();
                 app.refresh_card_labels();
-                app.refresh_installed();
             },
         );
     }
@@ -217,9 +216,9 @@ impl App {
                     &format!(
                         "{reason}\n\n{}",
                         if is_russian() {
-                            format!("Можно удалить «{}» вручную: Editor Helper сначала покажет, что именно удалит, и сохранит резервную копию.", card.title)
+                            format!("Можно удалить «{}» вручную: Editor Helper сначала покажет, что именно удалит.", card.title)
                         } else {
-                            format!("You can remove “{}” manually: Editor Helper will first show exactly what it will remove and keep a backup.", card.title)
+                            format!("You can remove “{}” manually: Editor Helper will first show exactly what it will remove.", card.title)
                         }
                     ),
                     &t("Удалить вручную…", "Remove manually…"),
@@ -245,6 +244,8 @@ impl App {
             Registry,
             Shortcuts,
             UserContent,
+            Settings,
+            UserFiles,
         }
         let mut parts = vec![];
         let mut items = vec![];
@@ -301,28 +302,59 @@ impl App {
                 false,
             );
         }
+        // Полное удаление: данные версии вне папки программы — отдельными галочками, по
+        // умолчанию выключены; общее с другими версиями только перечисляется
+        {
+            use eh_client::install::related_data::Kind;
+            let list = |kind: Kind| -> (Vec<String>, u64) {
+                let found: Vec<_> = mp.related.iter().filter(|i| i.kind == kind).collect();
+                (found.iter().map(|i| i.display()).collect(), found.iter().map(|i| i.bytes).sum())
+            };
+            let hint = |paths: &[String], bytes: u64| {
+                let mut hint = paths.iter().take(5).cloned().collect::<Vec<_>>().join("\n");
+                if paths.len() > 5 {
+                    hint += &if is_russian() { format!("\nи ещё {}", paths.len() - 5) } else { format!("\nand {} more", paths.len() - 5) };
+                }
+                if bytes > 0 {
+                    hint += &format!("\n{}", eh_client::format::file_size(bytes as i64));
+                }
+                hint
+            };
+            let (settings, bytes) = list(Kind::Settings);
+            if !settings.is_empty() {
+                item(Part::Settings, t("Полное удаление: настройки и кэш этой версии", "Full removal: this version's settings and cache"), hint(&settings, bytes), false);
+            }
+            let (files, bytes) = list(Kind::UserFiles);
+            if !files.is_empty() {
+                item(Part::UserFiles, t("Полное удаление: пресеты и файлы пользователя этой версии", "Full removal: this version's presets and user files"), hint(&files, bytes), false);
+            }
+        }
+        let shared: Vec<String> = mp.related.iter().filter(|i| i.kind == eh_client::install::related_data::Kind::Shared).map(|i| i.display()).collect();
         // Текст предупреждения согласован с владельцем: не сокращать и не смягчать
         let mut message = t(
             "Стандартный деинсталлятор не найден. Editor Helper может попытаться удалить файлы программы вручную. Перед продолжением рекомендуем сохранить важные проекты, плагины, пресеты и настройки. Некоторые пользовательские данные могут быть затронуты, а полное удаление не гарантируется.",
             "The standard uninstaller was not found. Editor Helper can try to remove the program's files manually. Before you continue, we recommend saving important projects, plugins, presets and settings. Some user data may be affected, and complete removal is not guaranteed.",
         );
         message += &t(
-            "\n\nУдаляемое сначала переносится в резервную копию. Службы, драйверы и общие библиотеки остаются.",
-            "\n\nEverything removed is first moved to a backup. Services, drivers and shared libraries stay.",
+            "\n\nОтмеченное удаляется сразу, без резервной копии. Службы, драйверы и общие библиотеки остаются.",
+            "\n\nEverything checked is deleted right away, without a backup. Services, drivers and shared libraries stay.",
         );
         if let Some(note) = &mp.folder_note {
             message += "\n\n";
             message += note;
         }
-        if !mp.kept.is_empty() {
+        // что остаётся в любом случае: общее с другими версиями и программами
+        let stays: Vec<String> =
+            shared.into_iter().chain(mp.kept.iter().filter(|k| !mp.related.iter().any(|i| i.path.as_deref() == Some(k.as_path()))).map(|k| k.display().to_string())).collect();
+        if !stays.is_empty() {
             message += "\n\n";
-            message += &t("Не удаляются настройки и данные пользователя:", "User settings and data are kept:");
+            message += &t("Общие данные остаются на месте:", "Shared data stays in place:");
             // Не больше двух строк: окно должно помещаться и в самом маленьком окне приложения
-            for k in mp.kept.iter().take(2) {
-                message += &format!("\n• {}", k.display());
+            for k in stays.iter().take(2) {
+                message += &format!("\n• {k}");
             }
-            if mp.kept.len() > 2 {
-                message += &if is_russian() { format!("\n• и ещё {}", mp.kept.len() - 2) } else { format!("\n• and {} more", mp.kept.len() - 2) };
+            if stays.len() > 2 {
+                message += &if is_russian() { format!("\n• и ещё {}", stays.len() - 2) } else { format!("\n• and {} more", stays.len() - 2) };
             }
         }
         let title = if is_russian() { format!("Удалить «{}» вручную?", card.title) } else { format!("Remove “{}” manually?", card.title) };
@@ -346,8 +378,10 @@ impl App {
                 registry: on(|p| matches!(p, Part::Registry)),
                 shortcuts: on(|p| matches!(p, Part::Shortcuts)),
                 user_content: on(|p| matches!(p, Part::UserContent)),
+                settings: on(|p| matches!(p, Part::Settings)),
+                user_files: on(|p| matches!(p, Part::UserFiles)),
             };
-            let Some(job) = mp.job(sel, &manual_uninstall::Env::system()) else {
+            let Some(job) = mp.job(sel) else {
                 app.toast(&t("Ничего не отмечено — удалять нечего.", "Nothing is checked, nothing to remove."), false);
                 return;
             };
@@ -370,20 +404,13 @@ impl App {
             app.installs.start_manual_uninstall(variant, several, job, Box::new(|report| post(move |app| app.show_manual_report(report))));
             app.render_detail();
             app.refresh_card_labels();
-            app.refresh_installed();
         });
     }
 
-    /// Честный итог: удалено, не удалось, не тронуто, оставлено, где копия.
+    /// Честный итог: удалено, не удалось, не тронуто, оставлено.
     pub(crate) fn show_manual_report(self: &Rc<Self>, report: Report) {
         let title = if report.ok() { t("Ручное удаление завершено", "Manual removal finished") } else { t("Удалено не всё", "Not everything was removed") };
-        let backup = report.backup.clone();
-        let extra = if backup.is_some() { t("Открыть резервную копию", "Open backup") } else { String::new() };
-        self.ask_with_icon(if report.ok() { "remove" } else { "blocked" }, &title, &report.text(), &t("Готово", "Done"), "", &extra, move |_, answer| {
-            if let (Some(b), "extra") = (&backup, answer) {
-                eh_client::platform::process::shell_open(&b.display().to_string());
-            }
-        });
+        self.ask_with_icon(if report.ok() { "remove" } else { "blocked" }, &title, &report.text(), &t("Готово", "Done"), "", "", |_, _| {});
     }
 }
 

@@ -591,6 +591,62 @@ export component Radio inherits Rectangle {
     }
 }
 
+// Флажок: квадрат с галочкой, галочка появляется пружиной; подсвечивается вся строка
+export component CheckBox inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled(bool);
+    height: 32px;
+    min-width: row.preferred-width;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.glass-pressed : touch.has-hover ? Theme.glass-hover : transparent;
+    animate background { duration: Motion.fast; easing: Motion.standard; }
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-action-default => { root.toggled(!root.checked); }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 9px;
+        VerticalLayout { alignment: center; Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: root.checked ? Theme.accent : touch.has-hover || keys.has-focus ? Theme.text-primary : Theme.check-border;
+            background: root.checked ? Theme.accent : Theme.glass;
+            animate border-color, background { duration: Motion.fast; easing: Motion.standard; }
+            Glyph {
+                text: Icons.check;
+                font-size: 11px;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: Theme.on-accent;
+                opacity: root.checked ? 1 : 0;
+                transform-scale: root.checked ? 1 : 0.4;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                animate opacity { duration: Motion.fast; easing: Motion.standard; }
+                animate transform-scale { duration: Motion.emphasized; easing: Motion.spring; }
+            }
+        } }
+        Text { text: root.text; font-size: 13px; color: root.checked ? Theme.text-primary : Theme.text-secondary; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); root.toggled(!root.checked); }
+    }
+}
+
 // Переключатель вкл/выкл: бегунок переезжает пружиной, при нажатии вытягивается
 export component Toggle inherits Rectangle {
     in property <string> text;

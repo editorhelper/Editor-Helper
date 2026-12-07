@@ -81,11 +81,10 @@ pub struct SessionChallenge {
     pub code: Option<String>,
 }
 
-/// Состояние входа: waiting, confirm, number (нажать число в боте), confirmed, declined, expired.
+/// Состояние входа: waiting, confirm, confirmed, declined, expired.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoginStatus {
     pub status: String,
-    pub number: Option<i32>,
     pub reason: Option<String>,
 }
 
@@ -199,7 +198,7 @@ async fn message_of(response: reqwest::Response, fallback: &str) -> String {
     let text = response.text().await.unwrap_or_default();
     serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|v| v.get("message").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(str::to_string))
+        .and_then(|v| v.get("message").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(crate::remote_text::localize))
         .unwrap_or_else(|| format!("{fallback} (HTTP {status})"))
 }
 
@@ -412,7 +411,6 @@ impl SessionService {
         let v: Value = r.json().await.map_err(net)?;
         Ok(LoginStatus {
             status: v.get("status").and_then(|s| s.as_str()).unwrap_or("unknown").to_string(),
-            number: v.get("number").and_then(|n| n.as_i64()).map(|n| n as i32),
             reason: v.get("reason").and_then(|n| n.as_str()).map(str::to_string),
         })
     }

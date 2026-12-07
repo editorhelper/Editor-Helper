@@ -2,85 +2,156 @@
 // пустые состояния, ошибка каталога, заготовки карточек при загрузке.
 
 import { Theme, Icons, Motion } from "theme.slint";
-import { PrimaryButton, GlassButton, Glyph, SearchBox, Spinner, PageHeader, SectionHeader } from "widgets.slint";
+import { PrimaryButton, GlassButton, Glyph, SearchBox, Spinner, PageHeader, SectionHeader, CheckBox } from "widgets.slint";
 import { CardGrid } from "card.slint";
 import { Section } from "types.slint";
 
-// Пустое состояние: проявляется и чуть поднимается, знак «дышит» один раз при появлении
+// Знак пустого состояния: лапа Editor Helper в мягком свечении и значок причины.
+// Знак медленно «дышит», рядом проходят два едва заметных следа. Часы — общие часы
+// приложения (их частоту держит регулятор фона); без анимаций и в облегчённом режиме — покой.
+component EmptyArt inherits Rectangle {
+    // empty | installed | search | error | library | downloads
+    in property <string> kind: "empty";
+    width: 148px;
+    height: 120px;
+    property <bool> alive: Theme.motion && !Theme.lite;
+    property <float> t: root.alive ? Theme.clock / 4800ms : 0;
+    property <float> breath: root.alive ? sin(root.t * 360deg) : 0;
+    property <bool> bad: root.kind == "error";
+    accessible-role: none;
+    // свечение
+    Rectangle {
+        width: 132px;
+        height: 132px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, #FFFFFF16 0%, #FFFFFF07 38%, #FFFFFF00 70%);
+        opacity: 0.85 + 0.15 * root.breath;
+    }
+    // два следа уходят по диагонали и тают, по очереди
+    for i in 2: Image {
+        property <float> phase: root.alive ? root.t * 0.5 + i * 0.5 - floor(root.t * 0.5 + i * 0.5) : 0.35 + i * 0.3;
+        source: @image-url("img/icons/paw.svg");
+        width: 11px;
+        height: 11px;
+        x: (i == 0 ? 18px : 108px) + self.phase * (i == 0 ? 10px : -10px);
+        y: (i == 0 ? 78px : 30px) - self.phase * 14px;
+        transform-rotation: i == 0 ? 24deg : -28deg;
+        colorize: Theme.text-primary;
+        opacity: root.alive ? 0.16 * sin(self.phase * 180deg) : 0.07;
+        accessible-role: none;
+    }
+    // круг со знаком
+    ring := Rectangle {
+        width: 78px;
+        height: 78px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + root.breath * 1.5px;
+        border-radius: self.width / 2;
+        background: @linear-gradient(160deg, #FFFFFF0F 0%, #FFFFFF04 100%);
+        border-width: 1px;
+        border-color: root.bad ? #FFFFFF38 : #FFFFFF1F;
+        Image {
+            source: @image-url("img/icons/paw.svg");
+            width: 34px;
+            height: 34px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            colorize: root.bad ? #FFFFFF70 : #FFFFFFA6;
+            accessible-role: none;
+        }
+    }
+    // значок причины — на краю круга
+    Rectangle {
+        width: 28px;
+        height: 28px;
+        x: ring.x + ring.width - 22px;
+        y: ring.y + ring.height - 26px;
+        border-radius: 14px;
+        background: Theme.bg-secondary;
+        border-width: 1px;
+        border-color: root.bad ? #FFFFFF59 : #FFFFFF2A;
+        Glyph {
+            text: root.kind == "installed" ? Icons.installed
+                : root.kind == "search" ? Icons.search
+                : root.kind == "error" ? Icons.warning
+                : root.kind == "library" ? Icons.heart
+                : root.kind == "downloads" ? Icons.downloads
+                : Icons.sparkle;
+            font-size: 11px;
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: root.bad ? Theme.text-primary : Theme.text-secondary;
+        }
+    }
+}
+
+// Пустое состояние и ошибка загрузки: без рамок и подложек — знак, заголовок, пояснение
+// и действие. Появляется мягко: знак, затем текст.
 export component EmptyState inherits VerticalLayout {
+    in property <string> kind: "empty";
     in property <string> title;
     in property <string> message;
+    in property <string> hint;
     in property <string> action;
+    // действие — повтор загрузки (иконка обновления, стеклянная кнопка)
+    in property <bool> action-retry;
     callback activated();
-    padding-top: 64px;
+    padding-top: 48px;
+    padding-bottom: 24px;
     spacing: 0;
     alignment: start;
     property <bool> shown: false;
     // Появление после первого кадра (значение из init Slint не анимирует)
     Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
-    Text {
-        text: "✦";
-        font-size: 22px;
-        color: #4A4A4A;
-        horizontal-alignment: center;
-        opacity: root.shown ? 1 : 0;
-        animate opacity { duration: Motion.page; easing: Motion.standard; }
+    HorizontalLayout {
+        alignment: center;
+        EmptyArt {
+            kind: root.kind;
+            opacity: root.shown ? 1 : 0;
+            transform-scale: root.shown ? 1 : 0.94;
+            animate opacity { duration: Motion.page; easing: Motion.standard; }
+            animate transform-scale { duration: Motion.page; easing: Motion.enter; }
+        }
     }
     Rectangle { height: 14px; }
     VerticalLayout {
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: Motion.base; delay: Theme.motion ? 60ms : 0ms; easing: Motion.standard; }
-        Text { text: root.title; font-size: 17px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+        animate opacity { duration: Motion.base; delay: Theme.motion ? 80ms : 0ms; easing: Motion.standard; }
+        Text { text: root.title; font-size: 17px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; wrap: word-wrap; }
         Rectangle { height: 8px; }
         HorizontalLayout {
             alignment: center;
             Text { text: root.message; font-size: 13.5px; color: Theme.text-muted; horizontal-alignment: center; wrap: word-wrap; max-width: 460px; }
         }
-        if root.action != "": HorizontalLayout {
+        if root.hint != "": HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            Text { text: root.hint; font-size: 12px; color: Theme.text-muted; horizontal-alignment: center; wrap: word-wrap; max-width: 460px; }
+        }
+        if root.action != "" && !root.action-retry: HorizontalLayout {
             alignment: center;
             padding-top: 18px;
             PrimaryButton { small: true; text: root.action; clicked => { root.activated(); } }
         }
+        if root.action != "" && root.action-retry: HorizontalLayout {
+            alignment: center;
+            padding-top: 18px;
+            GlassButton { small: true; icon: Icons.refresh; text: root.action; clicked => { root.activated(); } }
+        }
     }
 }
 
-export component ErrorState inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> message;
-    in property <string> hint;
+// Каталог не загрузился: то же пустое состояние со знаком предупреждения и повтором
+export component ErrorState inherits EmptyState {
     callback retry();
-    alignment: start;
-    padding-top: 24px;
-    property <bool> shown: false;
-    // Появление после первого кадра (значение из init Slint не анимирует)
-    Timer { interval: 1ms; running: true; triggered => { self.running = false; parent.shown = true; } }
-    Rectangle {
-        max-width: 620px;
-        horizontal-stretch: 1;
-        background: Theme.card-surface;
-        border-width: 1px;
-        border-color: Theme.text-primary;
-        border-radius: 14px;
-        opacity: root.shown ? 1 : 0;
-        animate opacity { duration: Motion.base; easing: Motion.standard; }
-        VerticalLayout {
-            padding: 24px;
-            spacing: 8px;
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                Glyph { text: Icons.warning; color: Theme.text-primary; }
-                Text { text: root.title; font-size: 15px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
-            }
-            Text { text: root.message; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
-            if root.hint != "": Text { text: root.hint; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
-            HorizontalLayout {
-                alignment: start;
-                padding-top: 8px;
-                GlassButton { small: true; icon: Icons.refresh; text: @tr("Try again"); clicked => { root.retry(); } }
-            }
-        }
-    }
+    kind: "error";
+    action: @tr("Try again");
+    action-retry: true;
+    activated => { root.retry(); }
 }
 
 // Заготовка карточки на время загрузки: те же пропорции, по ней проходит мягкая волна света.
@@ -149,6 +220,12 @@ export component CatalogPage inherits VerticalLayout {
     in property <string> empty-title;
     in property <string> empty-message;
     in property <string> empty-action;
+    in property <string> empty-kind: "empty";
+    // флажок «Установленные» (разделы каталога) и проверка установленного
+    in property <bool> filterable;
+    in property <bool> installed-only;
+    in property <bool> checking;
+    callback installed-toggled(bool);
     in property <bool> appear: true;
     in property <string> flying-id;
     callback search(string);
@@ -158,31 +235,45 @@ export component CatalogPage inherits VerticalLayout {
     callback more(int);
     callback retry();
     callback empty-activated();
-    callback quick(string, string, length, length);
+    callback quick(string, string, length, length, length);
 
     spacing: 0;
     PageHeader { title: root.title; subtitle: root.subtitle; }
     if root.searchable: VerticalLayout {
         spacing: 10px;
         padding-bottom: 18px;
-        SearchBox {
-            width: min(520px, root.width);
-            text <=> root.query;
-            placeholder: @tr("Search by name");
-            clear-label: @tr("Clear search");
-            edited(t) => { root.search(t); }
-            escape => { root.clear-search(); }
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: start;
+            SearchBox {
+                width: min(520px, root.width - (root.filterable ? 170px : 0));
+                text <=> root.query;
+                placeholder: @tr("Search by name");
+                clear-label: @tr("Clear search");
+                edited(t) => { root.search(t); }
+                escape => { root.clear-search(); }
+            }
+            if root.filterable: VerticalLayout {
+                alignment: center;
+                CheckBox {
+                    text: @tr("Installed only");
+                    checked: root.installed-only;
+                    toggled(v) => { root.installed-toggled(v); }
+                }
+            }
         }
         if root.count-text != "": Text { text: root.count-text; font-size: 11.5px; color: Theme.text-muted; }
     }
     if root.loading: LoadingState { text: @tr("Loading catalog…"); }
+    if !root.loading && root.checking && root.error-title == "": LoadingState { text: @tr("Checking what is installed…"); }
     if !root.loading && root.error-title != "": ErrorState {
         title: root.error-title;
         message: root.error-message;
         hint: root.error-hint;
         retry => { root.retry(); }
     }
-    if !root.loading && root.error-title == "" && root.sections.length == 0: EmptyState {
+    if !root.loading && !root.checking && root.error-title == "" && root.sections.length == 0: EmptyState {
+        kind: root.empty-kind;
         title: root.empty-title;
         message: root.empty-message;
         action: root.empty-action;
@@ -199,7 +290,7 @@ export component CatalogPage inherits VerticalLayout {
             flying-id: root.flying-id;
             open(id) => { root.open(id); }
             origin(id, x, y, w, h) => { root.origin(id, x, y, w, h); }
-            quick(id, a, x, y) => { root.quick(id, a, x, y); }
+            quick(id, a, x, t, b) => { root.quick(id, a, x, t, b); }
         }
         if section.has-more: HorizontalLayout {
             alignment: center;

@@ -10,7 +10,6 @@ export component AuthOverlay inherits Rectangle {
     in property <string> status-title;
     in property <string> status-hint;
     in property <string> button-text;
-    in property <string> confirm-number;
     in property <bool> can-cancel;
     in property <bool> completing;
     callback start();
@@ -179,20 +178,6 @@ export component AuthOverlay inherits Rectangle {
                         Text { text: root.status-title; font-size: 12px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; }
                         Text { text: root.status-hint; font-size: 11px; color: Theme.text-secondary; wrap: word-wrap; }
                     }
-                }
-            }
-            if root.confirm-number != "": VerticalLayout {
-                padding-top: 14px;
-                spacing: 4px;
-                Text { text: @tr("Number in Telegram"); font-size: 11px; color: Theme.text-muted; horizontal-alignment: center; }
-                Text {
-                    text: root.confirm-number;
-                    font-size: 34px;
-                    font-weight: 300;
-                    letter-spacing: 6px;
-                    color: Theme.text-primary;
-                    horizontal-alignment: center;
-                    accessible-role: text;
                 }
             }
             HorizontalLayout {

@@ -19,7 +19,7 @@ use super::public::{content_type_for_image, stream_source};
 use crate::app::{internal, json_response, message, ok_json, require_body, status_only, Shared};
 use crate::json_ci::null_default;
 use crate::sources::ssrf;
-use crate::storage::{FileSourceRef, InstallPackage, ResourceLink, ResourceRecord};
+use crate::storage::{FileSourceRef, InstallPackage, ResourceLink, ResourceRecord, ResourceTexts};
 use crate::telegram::bot_api::{MAX_BOT_DOWNLOAD_BYTES, MAX_BOT_UPLOAD_BYTES};
 use crate::time::NetDate;
 
@@ -63,6 +63,8 @@ pub struct AdminResourceInput {
     pub note: Option<String>,
     pub documentation_url: Option<String>,
     pub links: Option<Vec<Option<ResourceLink>>>,
+    /// Английские тексты из редактора; поля нет — прежние остаются как были.
+    pub en: Option<ResourceTexts>,
     pub status: Option<String>,
     #[serde(with = "crate::time::opt_json")]
     pub scheduled_at: Option<chrono::DateTime<Utc>>,
@@ -104,6 +106,9 @@ pub struct AdminView {
     pub extra_packages: Vec<InstallPackage>,
     pub source: FileSourceRef,
     pub banner: Option<FileSourceRef>,
+    pub en: Option<ResourceTexts>,
+    /// Чего не хватает английской версии карточки.
+    pub l10n: crate::l10n::Status,
 }
 
 impl AdminView {
@@ -139,6 +144,8 @@ impl AdminView {
             extra_packages: r.extra_packages.clone(),
             source: r.source.clone(),
             banner: r.banner.clone(),
+            en: r.en.clone(),
+            l10n: crate::l10n::status(r),
         }
     }
 }
@@ -151,6 +158,7 @@ pub fn routes(state: &Shared) -> Router<Shared> {
         .route("/admin/api/trash", get(trash))
         .route("/admin/api/trash/{name}/restore", post(restore))
         .route("/admin/api/resources/{id}/publish", post(publish))
+        .route("/admin/api/resources/{id}/publish-private", post(publish_private))
         .route("/admin/api/resources/{id}/unpublish", post(unpublish))
         .route("/admin/api/resources/{id}/hide", post(hide))
         .route("/admin/api/resources/{id}/banner", get(get_banner).post(upload_banner))
@@ -200,6 +208,11 @@ fn capitalize(allowed: &[&str], value: &str) -> String {
     allowed.iter().find(|a| a.eq_ignore_ascii_case(value)).map(|s| s.to_string()).unwrap_or_else(|| value.to_string())
 }
 
+fn clean_label_en(label: Option<&str>) -> Option<String> {
+    let label: String = label.unwrap_or("").trim().chars().filter(|c| !c.is_control()).take(60).collect();
+    Some(label).filter(|l| !l.is_empty())
+}
+
 fn normalize_links(input: Option<&Vec<Option<ResourceLink>>>) -> Result<Vec<ResourceLink>, String> {
     let Some(input) = input else { return Ok(vec![]) };
     if input.len() > 8 {
@@ -218,7 +231,7 @@ fn normalize_links(input: Option<&Vec<Option<ResourceLink>>>) -> Result<Vec<Reso
         if let Some(e) = ssrf::validate_url(Some(url)) {
             return Err(format!("Ссылка «{label}»: {e}"));
         }
-        out.push(ResourceLink { label: label.chars().filter(|c| !c.is_control()).take(60).collect(), url: url.to_string() });
+        out.push(ResourceLink { label: label.chars().filter(|c| !c.is_control()).take(60).collect(), url: url.to_string(), label_en: clean_label_en(link.label_en.as_deref()) });
     }
     Ok(out)
 }
@@ -385,6 +398,9 @@ async fn apply_input(record: &mut ResourceRecord, input: &AdminResourceInput, st
     }
     record.documentation_url = documentation;
     record.links = links;
+    if let Some(en) = &input.en {
+        crate::l10n::accept(record, en);
+    }
 
     if let Some(source) = &input.source {
         let mut source = source.clone();
@@ -411,10 +427,11 @@ async fn apply_input(record: &mut ResourceRecord, input: &AdminResourceInput, st
     if let Some(status) = input.status.as_deref().filter(|s| !s.trim().is_empty()) {
         let status = status.trim().to_lowercase();
         match status.as_str() {
-            "published" => {
+            "published" | "private" => {
                 if let Some(e) = try_publish(record, state).await {
                     return Some(e);
                 }
+                record.status = status;
                 record.scheduled_at = None;
             }
             "scheduled" => {
@@ -436,7 +453,12 @@ async fn apply_input(record: &mut ResourceRecord, input: &AdminResourceInput, st
                 record.status = status;
                 record.scheduled_at = None;
             }
-            _ => return Some(format!("Неизвестный статус \"{}\". Допустимые: draft, published, scheduled, hidden.", input.status.as_deref().unwrap_or(""))),
+            _ => {
+                return Some(format!(
+                    "Неизвестный статус \"{}\". Допустимые: draft, published, private, scheduled, hidden.",
+                    input.status.as_deref().unwrap_or("")
+                ))
+            }
         }
     }
     mark_document_bound(state, record).await;
@@ -544,6 +566,7 @@ async fn duplicate(State(state): State<Shared>, Path(id): Path<String>) -> Respo
         is_free: source.is_free,
         documentation_url: source.documentation_url.clone(),
         links: source.links.clone(),
+        en: source.en.clone(),
         note: source.note.clone(),
         status: "draft".into(),
         source: source.source.clone(),
@@ -577,6 +600,14 @@ async fn restore(State(state): State<Shared>, Path(name): Path<String>) -> Respo
 }
 
 async fn publish(State(state): State<Shared>, Path(id): Path<String>) -> Response {
+    publish_to(state, id, "published").await
+}
+
+async fn publish_private(State(state): State<Shared>, Path(id): Path<String>) -> Response {
+    publish_to(state, id, "private").await
+}
+
+async fn publish_to(state: Shared, id: String, status: &str) -> Response {
     let mut record = match state.catalog.find(&id).await {
         Ok(Some(r)) => r,
         Ok(None) => return message(StatusCode::NOT_FOUND, "Карточка не найдена."),
@@ -586,6 +617,7 @@ async fn publish(State(state): State<Shared>, Path(id): Path<String>) -> Respons
         let code = if e.starts_with("Файл недоступен") { StatusCode::CONFLICT } else { StatusCode::UNPROCESSABLE_ENTITY };
         return message(code, e);
     }
+    record.status = status.into();
     match state.catalog.upsert(record).await {
         Ok(saved) => ok_json(&AdminView::of(&saved)),
         Err(e) => internal(e),

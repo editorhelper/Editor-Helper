@@ -64,7 +64,6 @@ pub(crate) fn navigate(app: &Rc<App>, name: &str) {
         "programs" => Some(Page::Programs),
         "library" => Some(Page::Library),
         "downloads" => Some(Page::Downloads),
-        "installed" => Some(Page::Installed),
         "admin" => Some(Page::Admin),
         "settings" => Some(Page::Settings),
         _ => None,
@@ -113,7 +112,19 @@ pub(crate) fn navigate(app: &Rc<App>, name: &str) {
                 folder_note: None,
                 shortcuts: vec![r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Adobe After Effects 2099.lnk".into()],
                 user_content: vec![format!(r"{root}\Support Files\Plug-ins").into(), format!(r"{root}\Support Files\Scripts").into(), format!(r"{root}\Support Files\Presets").into()],
-                kept: vec![r"C:\Users\user\AppData\Roaming\Adobe\After Effects".into()],
+                kept: vec![],
+                related: {
+                    use eh_client::install::related_data::{Item, Kind};
+                    let folder = |kind, path: &str, bytes| Item { kind, path: Some(path.into()), key: None, bytes };
+                    vec![
+                        folder(Kind::Settings, r"C:\Users\user\AppData\Roaming\Adobe\After Effects\99.0", 48_000_000),
+                        Item { kind: Kind::Settings, path: None, key: Some(r"Software\Adobe\After Effects\99.0".into()), bytes: 0 },
+                        folder(Kind::Settings, r"C:\Users\Public\Documents\Adobe\After Effects 2099", 1_200_000),
+                        folder(Kind::UserFiles, r"C:\Users\user\Documents\Adobe\After Effects 2099", 310_000_000),
+                        folder(Kind::Shared, r"C:\Users\user\AppData\Roaming\Adobe\Common", 0),
+                    ]
+                },
+                title: card.title.clone(),
             };
             app.confirm_manual_uninstall(card.clone(), card, false, plan);
         }
@@ -148,7 +159,6 @@ pub(crate) fn navigate(app: &Rc<App>, name: &str) {
             )],
             skipped: vec![],
             kept: vec![r"C:\Users\user\AppData\Roaming\Layout Check Tool 2.4".into()],
-            backup: Some(r"C:\Users\user\AppData\Local\EditorHelper\Backups\2026-11-29 23-40-00 Layout Check Tool 2.4".into()),
             reboot: true,
             still_detected: false,
         }),

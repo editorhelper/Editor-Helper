@@ -1,7 +1,11 @@
 //! Обновления приложения. Клиент не ходит в GitHub сам: он спрашивает сервер со своей
-//! сессией, а сервер решает, что можно показать. Бета живёт в приватном репозитории и
-//! выдаётся только при флаге is_beta_tester, который читается на каждый запрос.
-//! Скачивание установщика проксируется: токен GitHub остаётся на сервере.
+//! сессией, а сервер решает, что можно показать. Скачивание установщика проксируется:
+//! токен GitHub остаётся на сервере.
+//!
+//! Stable-канал — только стабильные версии публичного репозитория. Beta-канал (флаг
+//! is_beta_tester, читается на каждый запрос) — доступ ко всем обновлениям: новейший по
+//! SemVer релиз из публичного и приватного репозиториев, стабильный или предварительный.
+//! После перехода на стабильную версию тестировщик остаётся тестировщиком.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -17,6 +21,7 @@ use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use eh_shared::release_notes::ReleaseNotes;
 use eh_shared::SemVer;
 
 use crate::app::{internal, json_response, message, Shared};
@@ -48,9 +53,24 @@ pub struct GitHubAsset {
 #[derive(Default)]
 pub struct ReleaseCache {
     entries: Mutex<HashMap<String, (Instant, Vec<GitHubRelease>)>>,
+    /// О чём уже написано в журнал: одна запись на событие, а не на каждый запрос.
+    flags: Mutex<std::collections::HashSet<String>>,
 }
 impl ReleaseCache {
     pub fn clear(&self) { self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+
+    /// true — событие наступило только что. `on = false` снимает отметку.
+    pub fn flag(&self, key: &str, on: bool) -> bool {
+        let mut flags = self.flags.lock().unwrap_or_else(|e| e.into_inner());
+        if !on {
+            flags.remove(key);
+            return false;
+        }
+        if flags.len() > 256 {
+            flags.clear();
+        }
+        flags.insert(key.to_string())
+    }
 }
 
 pub fn routes() -> Router<Shared> {
@@ -78,36 +98,179 @@ pub fn is_installable(r: &GitHubRelease) -> bool {
     installer_asset(assets).is_some() && sibling_asset(assets, ".sha256").is_some() && sibling_asset(assets, ".sig").is_some()
 }
 
-/// Самый новый релиз, который разрешено предлагать: не проблемный, не выше цели
-/// активного отката и только если распространение не остановлено.
-pub fn latest_allowed<'a>(releases: &'a [GitHubRelease], allow_prerelease: bool, offer: &Offer) -> Option<&'a GitHubRelease> {
-    releases
+/// Канал раздачи релиза — репозиторий, из которого он взят: пауза, проблемные версии и
+/// откат считаются по нему, а не по типу релиза.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Stable,
+    Beta,
+}
+
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Stable => "stable",
+            Source::Beta => "beta",
+        }
+    }
+}
+
+/// Релиз, который можно ставить автообновлением.
+#[derive(Debug, Clone)]
+pub struct Candidate<'a> {
+    pub release: &'a GitHubRelease,
+    pub version: SemVer,
+    pub published: chrono::DateTime<chrono::Utc>,
+    pub source: Source,
+}
+
+impl Candidate<'_> {
+    /// Предварительная версия: по отметке GitHub или по суффиксу в теге.
+    pub fn is_prerelease(&self) -> bool {
+        self.release.prerelease == Some(true) || self.version.is_pre_release()
+    }
+
+    pub fn tag(&self) -> &str {
+        self.release.tag_name.as_deref().unwrap_or("")
+    }
+}
+
+/// Опубликованный релиз с версией в теге и установщиком Windows именно этой версии, с
+/// суммой и подписью. Черновики, посторонние теги и неполные релизы не подходят.
+pub fn candidate(r: &GitHubRelease, source: Source) -> Option<Candidate<'_>> {
+    if r.draft == Some(true) {
+        return None;
+    }
+    let version = SemVer::parse(r.tag_name.as_deref()?)?;
+    let published = r.published_at.as_deref().and_then(crate::time::parse_any)?;
+    let installer = installer_asset(r.assets.as_deref().unwrap_or(&[]))?.name.as_deref()?;
+    // установщик другой версии после установки снова предложил бы то же обновление
+    if !is_installable(r) || !installer.eq_ignore_ascii_case(&eh_shared::update_policy::expected_installer_name(&version.to_string())) {
+        return None;
+    }
+    Some(Candidate { release: r, version, published, source })
+}
+
+/// Итог выбора. `published_later` — релиз, опубликованный позже выбранного, но с меньшей
+/// версией: его не предлагают, чтобы никого не понизить.
+#[derive(Debug, Clone, Default)]
+pub struct Pick<'a> {
+    pub chosen: Option<Candidate<'a>>,
+    pub published_later: Option<Candidate<'a>>,
+}
+
+/// Наибольшая версия по SemVer, а не самая поздняя публикация. При равных версиях —
+/// релиз стабильного репозитория, затем опубликованный позже.
+fn pick(candidates: Vec<Candidate<'_>>) -> Pick<'_> {
+    let chosen = candidates
         .iter()
-        .filter(|r| r.draft != Some(true) && (allow_prerelease || r.prerelease != Some(true)) && r.tag_name.as_deref().is_some_and(|t| !t.trim().is_empty()))
-        .filter(|r| is_installable(r))
-        .filter(|r| offer.allows(r.tag_name.as_deref().unwrap_or("")))
-        .max_by(|a, b| SemVer::compare_str(a.tag_name.as_deref(), b.tag_name.as_deref()))
+        .max_by(|a, b| {
+            a.version
+                .cmp(&b.version)
+                .then_with(|| (a.source == Source::Stable).cmp(&(b.source == Source::Stable)))
+                .then_with(|| a.published.cmp(&b.published))
+        })
+        .cloned();
+    let published_later =
+        chosen.as_ref().and_then(|c| candidates.iter().filter(|x| x.published > c.published && x.version < c.version).max_by_key(|x| x.published).cloned());
+    Pick { chosen, published_later }
+}
+
+/// Пригодные релизы репозитория, которые раздача сейчас разрешает: не проблемные, не выше
+/// цели активного отката и только если распространение не остановлено.
+fn allowed<'a>(releases: &'a [GitHubRelease], source: Source, offer: &Offer) -> Vec<Candidate<'a>> {
+    releases.iter().filter_map(|r| candidate(r, source)).filter(|c| offer.allows(&c.version.to_string())).collect()
+}
+
+/// Самый новый релиз одного репозитория (для админки). Без `allow_prerelease` — только
+/// стабильные версии.
+pub fn latest_allowed<'a>(releases: &'a [GitHubRelease], allow_prerelease: bool, offer: &Offer) -> Option<&'a GitHubRelease> {
+    let source = if allow_prerelease { Source::Beta } else { Source::Stable };
+    pick(allowed(releases, source, offer).into_iter().filter(|c| allow_prerelease || !c.is_prerelease()).collect()).chosen.map(|c| c.release)
+}
+
+/// Что сервер предлагает аккаунту.
+#[derive(Debug, Clone, Default)]
+pub struct Selection<'a> {
+    /// Стабильный канал: только стабильные версии публичного репозитория.
+    pub stable: Pick<'a>,
+    /// Бета-канал: новейший релиз из обоих репозиториев, стабильный или предварительный.
+    /// None — бета-доступа нет.
+    pub tester: Option<Pick<'a>>,
+}
+
+impl Selection<'_> {
+    /// Пары «опубликован позже, но версия меньше» и «предложен» — для журнала.
+    pub fn conflicts(&self) -> Vec<(String, String)> {
+        [Some(&self.stable), self.tester.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                let (chosen, late) = (p.chosen.as_ref()?, p.published_later.as_ref()?);
+                Some((format!("{} ({})", late.tag(), late.source.name()), format!("{} ({})", chosen.tag(), chosen.source.name())))
+            })
+            .collect()
+    }
+}
+
+/// Выбор релизов. Список None — репозиторий недоступен или не настроен: тестировщику
+/// тогда достаётся новейший релиз из оставшегося.
+pub fn select<'a>(
+    stable: Option<&'a [GitHubRelease]>,
+    beta: Option<&'a [GitHubRelease]>,
+    tester: bool,
+    stable_offer: &Offer,
+    beta_offer: &Offer,
+) -> Selection<'a> {
+    let from_stable = stable.map(|s| allowed(s, Source::Stable, stable_offer)).unwrap_or_default();
+    let tester = tester.then(|| {
+        let mut all = from_stable.clone();
+        all.extend(beta.map(|b| allowed(b, Source::Beta, beta_offer)).unwrap_or_default());
+        pick(all)
+    });
+    Selection { stable: pick(from_stable.into_iter().filter(|c| !c.is_prerelease()).collect()), tester }
 }
 
 fn escape(s: &str) -> String {
     crate::api::public::escape(s)
 }
 
-fn to_public(r: &GitHubRelease, channel: &str) -> Value {
-    let assets = r.assets.as_deref().unwrap_or(&[]);
-    let installer = installer_asset(assets);
+fn to_public(c: &Candidate<'_>) -> Value {
+    let r = c.release;
+    let installer = installer_asset(r.assets.as_deref().unwrap_or(&[]));
+    let channel = c.source.name();
+    let notes = ReleaseNotes::parse(r.body.as_deref().unwrap_or_default());
     json!({
         "tag": r.tag_name,
         "title": r.name.clone().or_else(|| r.tag_name.clone()),
-        "notes": r.body.clone().unwrap_or_default(),
-        "publishedAt": r.published_at.as_deref().and_then(crate::time::parse_any).map(crate::time::format_json),
-        "prerelease": r.prerelease,
+        // прежний клиент читает только notes: ему достаётся русская часть
+        "notes": notes.pick(false),
+        "notesEn": notes.en,
+        "publishedAt": crate::time::format_json(c.published),
+        "prerelease": c.is_prerelease(),
+        // канал раздачи релиза: по нему клиент применяет паузу и проблемные версии
+        "channel": channel,
         // Ссылки ведут на сервер: права проверяются при каждой загрузке
-        "installerUrl": format!("/api/v1/updates/download?channel={channel}&tag={}", escape(r.tag_name.as_deref().unwrap_or(""))),
+        "installerUrl": format!("/api/v1/updates/download?channel={channel}&tag={}", escape(c.tag())),
         "installerName": installer.and_then(|a| a.name.clone()),
         "sizeBytes": installer.map(|a| a.size).unwrap_or(0),
         "htmlUrl": r.html_url,
     })
+}
+
+/// Ответ `updates/check`. `incomplete` — один из списков релизов получить не удалось.
+pub fn response(selection: &Selection<'_>, incomplete: bool) -> Value {
+    let beta = match &selection.tester {
+        Some(pick) => {
+            let mut section = json!({ "allowed": true, "release": pick.chosen.as_ref().map(to_public) });
+            if incomplete {
+                section["unavailable"] = json!(true);
+            }
+            section
+        }
+        None => Value::Null,
+    };
+    json!({ "stable": selection.stable.chosen.as_ref().map(to_public), "beta": beta })
 }
 
 pub fn build_response(user: &AuthUser, stable: &[GitHubRelease], beta: Option<&[GitHubRelease]>) -> Value {
@@ -115,16 +278,7 @@ pub fn build_response(user: &AuthUser, stable: &[GitHubRelease], beta: Option<&[
 }
 
 pub fn build_response_with(user: &AuthUser, stable: &[GitHubRelease], beta: Option<&[GitHubRelease]>, stable_offer: &Offer, beta_offer: &Offer) -> Value {
-    let stable_section = latest_allowed(stable, false, stable_offer).map(|r| to_public(r, "stable"));
-    let beta_section = if user.is_beta_tester {
-        match beta.and_then(|b| latest_allowed(b, true, beta_offer)) {
-            Some(r) => json!({ "allowed": true, "release": to_public(r, "beta") }),
-            None => json!({ "allowed": true, "release": null }),
-        }
-    } else {
-        Value::Null
-    };
-    json!({ "stable": stable_section, "beta": beta_section })
+    response(&select(Some(stable), beta, user.is_beta_tester, stable_offer, beta_offer), false)
 }
 
 impl AppState {
@@ -190,18 +344,12 @@ struct CheckQuery {
     tag: Option<String>,
 }
 
-async fn fetch(state: &Shared, include_beta: bool) -> Result<(Vec<GitHubRelease>, Option<Vec<GitHubRelease>>), String> {
-    let stable = state.list_releases(&state.config.stable_repository, None).await.ok_or("Не удалось получить список стабильных релизов.")?;
-    let mut beta = None;
-    if include_beta && !state.config.beta_repository.trim().is_empty() {
-        beta = Some(
-            state
-                .list_releases(&state.config.beta_repository, state.config.beta_repository_token.as_deref())
-                .await
-                .ok_or("Не удалось получить список бета-релизов.")?,
-        );
+/// Релизы одного канала. None — список получить не удалось.
+async fn releases_of(state: &Shared, source: Source) -> Option<Vec<GitHubRelease>> {
+    match source {
+        Source::Stable => state.list_releases(&state.config.stable_repository, None).await,
+        Source::Beta => state.list_releases(&state.config.beta_repository, state.config.beta_repository_token.as_deref()).await,
     }
-    Ok((stable, beta))
 }
 
 async fn check(State(state): State<Shared>, headers: HeaderMap, Query(q): Query<CheckQuery>) -> Response {
@@ -213,13 +361,30 @@ async fn check(State(state): State<Shared>, headers: HeaderMap, Query(q): Query<
     if state.config.stable_repository.trim().is_empty() {
         return message(StatusCode::SERVICE_UNAVAILABLE, "Обновления не настроены на сервере.");
     }
-    let wants_beta = q.channel.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("beta")) && session.user.is_beta_tester;
+    let tester = q.channel.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("beta")) && session.user.is_beta_tester;
+    let beta_configured = tester && !state.config.beta_repository.trim().is_empty();
+    let stable = releases_of(&state, Source::Stable).await;
+    let beta = if beta_configured { releases_of(&state, Source::Beta).await } else { None };
+    // тестировщику хватает одного источника: сбой бета-репозитория не прячет стабильный релиз
+    if stable.is_none() && beta.is_none() {
+        return message(StatusCode::BAD_GATEWAY, "Не удалось получить список стабильных релизов.");
+    }
+    if tester {
+        for (source, missing) in [(Source::Stable, stable.is_none()), (Source::Beta, beta_configured && beta.is_none())] {
+            if state.releases.flag(&format!("unavailable:{}", source.name()), missing) {
+                tracing::warn!("Обновления: список релизов канала {} недоступен, тестировщикам предлагается остальное", source.name());
+            }
+        }
+    }
     let rollout = state.rollout.state().await;
     let (stable_offer, beta_offer) = (Offer::for_user(&rollout, "stable", session.user.id), Offer::for_user(&rollout, "beta", session.user.id));
-    match fetch(&state, wants_beta).await {
-        Ok((stable, beta)) => json_response(StatusCode::OK, build_response_with(&session.user, &stable, beta.as_deref(), &stable_offer, &beta_offer)),
-        Err(e) => message(StatusCode::BAD_GATEWAY, e),
+    let selection = select(stable.as_deref(), beta.as_deref(), tester, &stable_offer, &beta_offer);
+    for (late, chosen) in selection.conflicts() {
+        if state.releases.flag(&format!("conflict:{late}:{chosen}"), true) {
+            tracing::warn!("Обновления: {late} опубликован позже {chosen}, но его версия меньше — понижение не предлагается");
+        }
     }
+    json_response(StatusCode::OK, response(&selection, stable.is_none() || (beta_configured && beta.is_none())))
 }
 
 #[derive(PartialEq)]
@@ -257,11 +422,21 @@ async fn download(State(state): State<Shared>, headers: HeaderMap, Query(q): Que
         "beta" => state.config.beta_repository_token.clone(),
         _ => None,
     };
-    let (stable, beta) = match fetch(&state, channel == "beta").await {
-        Ok(v) => v,
-        Err(e) => return message(StatusCode::BAD_GATEWAY, e),
+    let list = if channel == "beta" {
+        if state.config.beta_repository.trim().is_empty() {
+            vec![]
+        } else {
+            match releases_of(&state, Source::Beta).await {
+                Some(list) => list,
+                None => return message(StatusCode::BAD_GATEWAY, "Не удалось получить список бета-релизов."),
+            }
+        }
+    } else {
+        match releases_of(&state, Source::Stable).await {
+            Some(list) => list,
+            None => return message(StatusCode::BAD_GATEWAY, "Не удалось получить список стабильных релизов."),
+        }
     };
-    let list = if channel == "beta" { beta.unwrap_or_default() } else { stable };
     let Some(release) = list.iter().find(|r| r.tag_name.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(&tag)) && r.draft != Some(true)) else {
         return message(StatusCode::FORBIDDEN, "Релиз недоступен для вашего аккаунта.");
     };

@@ -30,6 +30,11 @@ fn s(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
+/// текст сервера на языке интерфейса
+fn remote(text: &str) -> String {
+    eh_client::remote_text::localize(text)
+}
+
 fn n(v: &Value, k: &str) -> i64 {
     v.get(k).and_then(Value::as_i64).unwrap_or(0)
 }
@@ -40,9 +45,10 @@ fn size_text(bytes: i64) -> String {
 
 /// Строка ресурса: версия · сборка · способ установки · установщик.
 fn item_row(i: &Value) -> AutoItem {
-    let method = i.get("method").and_then(Value::as_str).and_then(eh_shared::install_recipe::InstallMethod::parse).map(|m| m.title().to_string()).unwrap_or_default();
+    let method =
+        i.get("method").and_then(Value::as_str).and_then(eh_shared::install_recipe::InstallMethod::parse).map(|m| m.title().to_string()).unwrap_or_default();
     let mut parts: Vec<String> = vec![];
-    for p in [s(i, "version"), s(i, "build"), method, s(i, "installer")] {
+    for p in [s(i, "version"), remote(&s(i, "build")), method, s(i, "installer")] {
         if !p.is_empty() {
             parts.push(p);
         }
@@ -52,14 +58,21 @@ fn item_row(i: &Value) -> AutoItem {
     }
     let first = |k: &str| i.get(k).and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).map(str::to_string);
     let review = i.get("review").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
-    let note = [s(i, "error"), s(i, "reason"), first("problems").unwrap_or_default(), first("review").map(|r| if review > 1 { format!("{r} (+{})", review - 1) } else { r }).unwrap_or_default()]
-        .into_iter()
-        .find(|x| !x.is_empty())
-        .unwrap_or_default();
+    let note = [
+        s(i, "error"),
+        s(i, "reason"),
+        first("problems").unwrap_or_default(),
+        first("review").map(|r| if review > 1 { format!("{r} (+{})", review - 1) } else { r }).unwrap_or_default(),
+    ]
+    .into_iter()
+    .find(|x| !x.is_empty())
+    .map(|x| remote(&x))
+    .unwrap_or_default();
     let verify = i.get("verify").filter(|v| !v.is_null());
     let verify_text = match verify {
         Some(v) if v.get("ok").and_then(Value::as_bool) == Some(true) => {
-            let mut text = format!("{} {} {}, SHA-256", t("Загрузка проверена: скачано", "Download checked:"), size_text(n(v, "bytes")), t("целиком", "in full"));
+            let mut text =
+                format!("{} {} {}, SHA-256", t("Загрузка проверена: скачано", "Download checked:"), size_text(n(v, "bytes")), t("целиком", "in full"));
             if n(v, "crcChecked") > 0 {
                 text.push_str(&format!(" · {} {}", t("контрольных сумм архива сошлось:", "archive checksums matched:"), n(v, "crcChecked")));
             }
@@ -69,7 +82,7 @@ fn item_row(i: &Value) -> AutoItem {
             text
         }
         Some(v) => {
-            let mut text = format!("{} {}", t("Проверка загрузки не прошла:", "Download check failed:"), s(v, "error"));
+            let mut text = format!("{} {}", t("Проверка загрузки не прошла:", "Download check failed:"), remote(&s(v, "error")));
             if v.get("retry").and_then(Value::as_bool) == Some(true) {
                 text.push_str(&format!(" · {}", t("сервер повторит сам примерно через час", "the server will retry in about an hour")));
             }
@@ -83,7 +96,7 @@ fn item_row(i: &Value) -> AutoItem {
         key: s(i, "key").into(),
         title: s(i, "title").into(),
         status: status.clone().into(),
-        status_text: s(i, "statusText").into(),
+        status_text: remote(&s(i, "statusText")).into(),
         line: parts.join(" · ").into(),
         note: note.into(),
         card_id: s(i, "cardId").into(),
@@ -103,7 +116,11 @@ impl App {
                 match result {
                     Ok(v) => {
                         let c = v.get("counts").cloned().unwrap_or(Value::Null);
-                        let stat = |label: String, value: i64, alert: bool| AutoStat { label: label.into(), value: value.to_string().into(), alert: alert && value > 0 };
+                        let stat = |label: String, value: i64, alert: bool| AutoStat {
+                            label: label.into(),
+                            value: value.to_string().into(),
+                            alert: alert && value > 0,
+                        };
                         let stats = vec![
                             stat(t("Новых файлов", "New files"), n(&c, "newFiles"), false),
                             stat(t("Карточек создано", "Cards created"), n(&c, "cardsCreated"), false),
@@ -131,7 +148,10 @@ impl App {
                                 t("мин", "min")
                             )
                         } else {
-                            t("Автоимпорт на сервере выключен или чтение постов не настроено.", "Auto-import is off on the server or post reading is not configured.")
+                            t(
+                                "Автоимпорт на сервере выключен или чтение постов не настроено.",
+                                "Auto-import is off on the server or post reading is not configured.",
+                            )
                         };
                         if running {
                             summary.push_str(&format!(" · {}", t("идёт проверка канала…", "checking the channel…")));
@@ -177,7 +197,7 @@ impl App {
             post(move |app| {
                 let ui = app.ui();
                 match result {
-                    Ok(v) => ui.set_admin_auto_message(s(&v, "message").into()),
+                    Ok(v) => ui.set_admin_auto_message(remote(&s(&v, "message")).into()),
                     Err(e) => {
                         ui.set_admin_auto_busy(false);
                         ui.set_admin_auto_message(e.message.into());
@@ -204,7 +224,7 @@ impl App {
             post(move |app| {
                 let ui = app.ui();
                 match result {
-                    Ok(v) => ui.set_admin_auto_message(s(&v, "message").into()),
+                    Ok(v) => ui.set_admin_auto_message(remote(&s(&v, "message")).into()),
                     Err(e) => ui.set_admin_auto_message(e.message.into()),
                 }
                 app.admin_auto_load();

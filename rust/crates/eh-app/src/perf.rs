@@ -1,10 +1,6 @@
-//! Время отрисовки кадров. Один подписчик на отрисовку окна на всё приложение:
-//!  • облегчённый режим — если на анимациях кадры стабильно рисуются дольше 14 мс
-//!    (слабая видеокарта, программный рендерер, видеокарту заняла игра), второстепенные
-//!    эффекты (частицы и блик обложек, ореол и свет карточек) выключаются, а когда кадры
-//!    снова быстрые (медиана меньше 7 мс), возвращаются: раньше режим оставался до конца
-//!    сеанса, и одна игра на соседнем мониторе навсегда убирала эффекты;
-//!  • сценарные замеры (команда fps в ui-script) читают тот же журнал.
+//! Время отрисовки кадров. Один подписчик на отрисовку окна на всё приложение: сводка
+//! в журнал раз в минуту и сценарные замеры (команда fps в ui-script). Качество по
+//! замерам не снижается: эффекты не выключаются из-за медленных кадров.
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -16,22 +12,6 @@ pub fn startup_stage(stage: &str) {
     eh_shared::diagnostics::info("startup.stage", &format!("{stage}: {elapsed:.3} ms"));
 }
 
-/// Медиана отрисовки, после которой включается облегчённый режим.
-const SLOW_FRAME_MS: f32 = 14.0;
-/// Медиана, при которой полное качество возвращается (с запасом: облегчённые кадры дешевле).
-const FAST_FRAME_MS: f32 = 7.0;
-
-/// Решение по окну кадров: Some(true) — включить облегчённый режим, Some(false) — выключить.
-fn lite_decision(lite: bool, median: f32) -> Option<bool> {
-    match lite {
-        false if median > SLOW_FRAME_MS => Some(true),
-        true if median < FAST_FRAME_MS => Some(false),
-        _ => None,
-    }
-}
-/// Сколько «анимационных» кадров нужно, чтобы судить: короткий всплеск не в счёт.
-const WINDOW: usize = 90;
-
 #[derive(Default)]
 pub struct Frames {
     pub render_start: Option<Instant>,
@@ -40,9 +20,6 @@ pub struct Frames {
     pub recording: bool,
     pub renders: Vec<f32>,
     pub intervals: Vec<f32>,
-    /// Кадры, идущие подряд (анимация): по ним решается облегчённый режим.
-    busy: Vec<f32>,
-    pub lite: bool,
     /// Время отрисовки за последнюю минуту: сводка в журнал (render.stats)
     minute: Vec<f32>,
     minute_since: Option<Instant>,
@@ -52,16 +29,14 @@ thread_local! {
     pub static FRAMES: RefCell<Frames> = RefCell::new(Frames::default());
 }
 
-/// Подписка на отрисовку. `on_lite(true)` — окно не тянет анимации, `on_lite(false)` —
-/// снова тянет;
-/// `on_render` — на каждом этапе отрисовки с доступом к графическому API (фон на
-/// видеокарте рисуется в BeforeRendering). Подписчик у окна может быть только один.
-pub fn install(window: &slint::Window, on_lite: impl Fn(bool) + 'static, mut on_render: impl FnMut(&slint::RenderingState, &slint::GraphicsAPI) + 'static) {
+/// Подписка на отрисовку. `on_render` — на каждом этапе отрисовки с доступом к
+/// графическому API (фон на видеокарте рисуется в BeforeRendering). Подписчик у окна
+/// может быть только один.
+pub fn install(window: &slint::Window, mut on_render: impl FnMut(&slint::RenderingState, &slint::GraphicsAPI) + 'static) {
     let mut first_frame = true;
     let result = window.set_rendering_notifier(move |state, api| {
         on_render(&state, api);
         let now = Instant::now();
-        let mut trigger = None;
         FRAMES.with(|f| {
             let mut f = f.borrow_mut();
             match state {
@@ -70,6 +45,7 @@ pub fn install(window: &slint::Window, on_lite: impl Fn(bool) + 'static, mut on_
                     if first_frame {
                         first_frame = false;
                         startup_stage("first_frame");
+                        crate::app::post(|app| app.log_geometry("first frame"));
                         let _ = slint::invoke_from_event_loop(|| startup_stage("interactive_event_loop"));
                     }
                     let Some(start) = f.render_start.take() else { return };
@@ -78,35 +54,19 @@ pub fn install(window: &slint::Window, on_lite: impl Fn(bool) + 'static, mut on_
                     f.last_frame = Some(now);
                     minute_stats(&mut *f, render, now);
                     if f.recording {
+                        #[cfg(feature = "ui-script")]
+                        if render > 25.0 || interval.is_some_and(|i| i > 50.0) {
+                            crate::uiscript::trace(&format!("кадр {render:.0} мс, интервал {:.0} мс", interval.unwrap_or(0.0)));
+                        }
                         f.renders.push(render);
                         if let Some(i) = interval {
                             f.intervals.push(i);
-                        }
-                    }
-                    // Кадры чаще 20 в секунду — идёт анимация; по ним и судим
-                    if interval.is_some_and(|i| i < 50.0) {
-                        f.busy.push(render);
-                        if f.busy.len() >= WINDOW {
-                            let mut v = std::mem::take(&mut f.busy);
-                            v.sort_by(|a, b| a.total_cmp(b));
-                            let median = v[v.len() / 2];
-                            if let Some(on) = lite_decision(f.lite, median) {
-                                f.lite = on;
-                                trigger = Some((on, median));
-                            }
                         }
                     }
                 }
                 _ => {}
             }
         });
-        if let Some((on, median)) = trigger {
-            eh_shared::diagnostics::info(
-                "render.lite",
-                &format!("{} (render median {median:.1} ms)", if on { "Secondary effects paused: frames are slow" } else { "Full effects restored" }),
-            );
-            on_lite(on);
-        }
     });
     if let Err(e) = result {
         eprintln!("Подписка на отрисовку недоступна: {e:?}");
@@ -201,6 +161,7 @@ fn minute_stats(f: &mut Frames, render: f32, now: Instant) {
 }
 
 /// Начать сценарный замер: журнал кадров очищается.
+#[cfg(feature = "ui-script")]
 pub fn start_recording() {
     FRAMES.with(|f| {
         let mut f = f.borrow_mut();
@@ -211,6 +172,7 @@ pub fn start_recording() {
 }
 
 /// Закончить замер: (время отрисовки, интервалы между кадрами), мс.
+#[cfg(feature = "ui-script")]
 pub fn stop_recording() -> (Vec<f32>, Vec<f32>) {
     FRAMES.with(|f| {
         let mut f = f.borrow_mut();

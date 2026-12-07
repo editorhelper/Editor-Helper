@@ -19,7 +19,10 @@
 //!   wheel <x> <y> <dy>    колесо мыши в точке окна
 //!   type <подпись> | <текст>  ввести текст в поле
 //!   scroll <подпись> <dy> прокрутка колесом над элементом
-//!   key <клавиша>         нажатие в окне: Escape, Enter, Tab или символ
+//!   key <клавиша>         нажатие в окне: Escape, Enter, Tab, Up, Down, Home, End,
+//!                         PageUp, PageDown или символ
+//!   testmenu <n> <x> <верх> <низ>  меню выбора из n версий у кнопки (верх и низ кнопки);
+//!                         выбранный пункт пишется в журнал
 //!   login <имя>           вход через Development-вход локального сервера
 //!   snap <имя>            снимок окна
 //!   note <текст>          строка в журнал
@@ -379,6 +382,36 @@ impl Runner {
                 crate::snapshot::navigate(&self.app()?, arg);
                 Ok(())
             }
+            // замер перехода: tab <страница> <мс наблюдения> <подпись, которая должна появиться>
+            "tab" => {
+                let mut parts = arg.splitn(3, ' ');
+                let page = parts.next().ok_or("tab <страница> <мс> <подпись>")?.to_string();
+                let settle: u64 = parts.next().and_then(|v| v.parse().ok()).ok_or("мс — число")?;
+                let label = parts.next().ok_or("нет подписи")?.trim().to_string();
+                let app = self.app()?;
+                crate::perf::start_recording();
+                let started = Instant::now();
+                crate::snapshot::navigate(&app, &page);
+                let call = started.elapsed().as_secs_f32() * 1000.0;
+                let mut shown = None;
+                while started.elapsed() < Duration::from_millis(settle) {
+                    if shown.is_none() && !self.find(&label)?.is_empty() {
+                        shown = Some(started.elapsed().as_secs_f32() * 1000.0);
+                    }
+                    sleep(Duration::from_millis(16)).await;
+                }
+                let (renders, intervals) = crate::perf::stop_recording();
+                let long = intervals.iter().filter(|i| **i > 33.4).count();
+                self.line(&format!(
+                    "TAB {page}: вызов {call:.1} мс; «{label}» через {}; кадров {}, отрисовка макс {:.1} мс; интервал макс {:.1} мс, p95 {:.1}; дольше 33 мс: {long}",
+                    shown.map(|s| format!("{s:.0} мс")).unwrap_or_else(|| "—".into()),
+                    renders.len(),
+                    percentile(&renders, 1.0),
+                    percentile(&intervals, 1.0),
+                    percentile(&intervals, 0.95),
+                ));
+                shown.map(|_| ()).ok_or_else(|| format!("«{label}» не появился"))
+            }
             "wait" => {
                 sleep(Duration::from_millis(arg.parse().map_err(|_| "нужно число мс")?)).await;
                 Ok(())
@@ -390,10 +423,51 @@ impl Runner {
             "waitfor" => self.wait_until(arg, true).await,
             "gone" => self.wait_until(arg, false).await,
             "expect" => self.first(arg).map(|_| ()),
+            // Перерисовать страницу программы, как это делает каждый шаг задачи или наведение
+            "rerender" => {
+                self.app()?.render_detail();
+                Ok(())
+            }
+            // Все элементы с подписью полностью проявлены: «opaque ~#» сразу после действия
+            // ловит пересозданные теги, которые заново проходят анимацию появления
+            "opaque" => {
+                let app = self.app()?;
+                let ui = app.ui();
+                let (part, exact) = match arg.strip_prefix('~') {
+                    Some(p) => (p.to_string(), false),
+                    None => (arg.to_string(), true),
+                };
+                let all = ui
+                    .root_element()
+                    .query_descendants()
+                    .match_predicate(move |e| e.accessible_label().is_some_and(|l| if exact { l.as_str() == part } else { l.contains(part.as_str()) }))
+                    .find_all();
+                let shown: Vec<f32> = all.iter().filter(|e| e.size().width > 0.5 && e.size().height > 0.5).map(|e| e.computed_opacity()).collect();
+                match shown.iter().copied().fold(None, |m: Option<f32>, o| Some(m.map_or(o, |m| m.min(o)))) {
+                    None => Err("элементов с такой подписью нет".into()),
+                    Some(o) if o < 0.99 => Err(format!("прозрачность {o:.2} — элемент появляется заново")),
+                    Some(_) => Ok(()),
+                }
+            }
             "absent" => match self.find(arg)?.len() {
                 0 => Ok(()),
                 n => Err(format!("виден ({n} шт.)")),
             },
+            // английский интерфейс: на экране нет русского текста (кроме названия языка)
+            "latin" => {
+                let russian: Vec<String> = self
+                    .find("~")?
+                    .iter()
+                    .filter_map(|e| e.accessible_label())
+                    .map(|l| l.to_string())
+                    .filter(|l| l.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)) && l != "Русский")
+                    .filter(|l| !arg.split('|').map(str::trim).any(|allowed| !allowed.is_empty() && l.contains(allowed)))
+                    .collect();
+                match russian.len() {
+                    0 => Ok(()),
+                    n => Err(format!("русский текст ({n}): {:?}", russian.iter().take(6).collect::<Vec<_>>())),
+                }
+            }
             "click" => {
                 let e = self.first(arg)?;
                 if e.accessible_enabled() == Some(false) {
@@ -432,7 +506,7 @@ impl Runner {
                     return Err("toast <ключ>".into());
                 }
                 let app = self.app()?;
-                let lines = vec!["Проверка уведомлений: откройте раздел «Установлено».".to_string()];
+                let lines = vec!["Проверка уведомлений: откройте установленное.".to_string()];
                 let first = app.notify_event(key, "Editor Helper", lines.clone(), Some("Открыть".into()), crate::notify::Target::Installed, crate::tray::Kind::Info);
                 let repeat = app.notify_event(key, "Editor Helper", lines, None, crate::notify::Target::Installed, crate::tray::Kind::Info);
                 self.line(&format!("TOAST {key}: first={first} repeat={repeat} registered={}", app.toasts_ready.get()));
@@ -627,10 +701,14 @@ impl Runner {
             // Записать тестовый файл (подменённые редакторы): «поставить» редактор между проверками
             "setfile" => {
                 let (path, text) = arg.split_once('|').ok_or("формат: setfile <путь> | <текст>")?;
-                // %FAKE% — файл подменённых редакторов этого запуска
+                // %FAKE% — файл подменённых редакторов этого запуска; %ИМЯ%\… — папка из
+                // переменной окружения стенда
                 let path = match path.trim() {
                     "%FAKE%" => std::env::var("EH_FAKE_EDITORS_FILE").map_err(|_| "EH_FAKE_EDITORS_FILE не задан")?,
-                    p => p.to_string(),
+                    p => match p.strip_prefix('%').and_then(|rest| rest.split_once('%')) {
+                        Some((name, tail)) => format!("{}{tail}", std::env::var(name).map_err(|_| format!("{name} не задан"))?),
+                        None => p.to_string(),
+                    },
                 };
                 std::fs::write(&path, text.strip_prefix(' ').unwrap_or(text)).map_err(|e| e.to_string())?;
                 Ok(())
@@ -661,6 +739,12 @@ impl Runner {
                     "Escape" => slint::platform::Key::Escape.into(),
                     "Enter" => slint::platform::Key::Return.into(),
                     "Tab" => slint::platform::Key::Tab.into(),
+                    "Up" => slint::platform::Key::UpArrow.into(),
+                    "Down" => slint::platform::Key::DownArrow.into(),
+                    "Home" => slint::platform::Key::Home.into(),
+                    "End" => slint::platform::Key::End.into(),
+                    "PageUp" => slint::platform::Key::PageUp.into(),
+                    "PageDown" => slint::platform::Key::PageDown.into(),
                     other => other.into(),
                 };
                 let app = self.app()?;
@@ -671,6 +755,22 @@ impl Runner {
                 Ok(())
             }
             "login" => self.login(arg).await,
+            "testmenu" => {
+                let v: Vec<f32> = arg.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+                let [n, x, top, below] = v.as_slice() else { return Err("формат: testmenu <n> <x> <верх> <низ>".into()) };
+                let items: Vec<crate::MenuItem> = (1..=*n as usize)
+                    .map(|i| crate::MenuItem {
+                        id: format!("v{i}").into(),
+                        icon: "\u{E896}".into(),
+                        text: format!("Версия {i}").into(),
+                        hint: if i % 3 == 0 { "установщик".into() } else { Default::default() },
+                        accent: false,
+                    })
+                    .collect();
+                self.app()?.show_menu_at("Какую версию установить?", &format!("Тест: {n} версий"), items, *x, *top, *below, |_, id| trace(&format!("выбрано {id}")));
+                sleep(Duration::from_millis(450)).await;
+                Ok(())
+            }
             "snap" => {
                 self.snap(arg);
                 Ok(())
@@ -722,7 +822,7 @@ impl Runner {
                     }
                     "stop" => {
                         let (renders, intervals) = crate::perf::stop_recording();
-                        let lite = crate::perf::FRAMES.with(|f| f.borrow().lite);
+                        let lite = self.app()?.ui().global::<crate::Theme>().get_lite();
                         let line = FRAMES.with(|f| {
                             let f = f.borrow();
                             let secs = f.started.map(|s| s.elapsed().as_secs_f32()).unwrap_or(0.0).max(0.001);

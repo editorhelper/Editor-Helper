@@ -22,6 +22,8 @@ use eh_setup::engine::{Engine, EngineOptions, InstallOptions, PayloadSource, Pro
 use eh_setup::online::{self, Release};
 use eh_setup::uninstall::{UninstallOptions, Uninstaller};
 use eh_setup::{embedded, log, sys};
+use eh_shared::lang::t;
+use eh_shared::tf;
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -35,7 +37,11 @@ static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 static QUIT_AFTER_CANCEL: AtomicBool = AtomicBool::new(false);
 
 fn exit_with_logs(code: i32) -> ! {
-    eh_shared::diagnostics::log(if code == 0 { eh_shared::diagnostics::Level::Info } else { eh_shared::diagnostics::Level::Error }, "installer.exit", &format!("Завершение установщика: {code}"));
+    eh_shared::diagnostics::log(
+        if code == 0 { eh_shared::diagnostics::Level::Info } else { eh_shared::diagnostics::Level::Error },
+        "installer.exit",
+        &format!("Завершение установщика: {code}"),
+    );
     let _ = eh_shared::diagnostics::flush(Duration::from_secs(2));
     std::process::exit(code)
 }
@@ -44,6 +50,7 @@ fn main() {
     eh_shared::diagnostics::init("installer.log");
     eh_shared::diagnostics::install_panic_hook("installer.panic");
     let args = SetupArgs::parse(std::env::args().skip(1));
+    eh_setup::lang::init();
     log(&format!("start update={} uninstall={} self-check={}", args.update, args.uninstall, args.self_check));
 
     // Проверка готового дистрибутива при сборке: без окна, только код выхода
@@ -66,7 +73,10 @@ fn main() {
     let Some(_guard) = sys::SingleInstance::acquire("Local\\EditorHelperSetup") else {
         log("another setup instance is running");
         if !args.update {
-            message_box("Установка или удаление Editor Helper уже выполняется. Дождитесь завершения и запустите снова.");
+            message_box(t(
+                "Установка или удаление Editor Helper уже выполняется. Дождитесь завершения и запустите снова.",
+                "Editor Helper is already being installed or uninstalled. Wait until it finishes and start again.",
+            ));
         }
         exit_with_logs(2);
     };
@@ -82,7 +92,7 @@ fn main() {
             Ok(false) if !args.update => online = true,
             other => {
                 log(&format!("payload check: {other:?}"));
-                message_box(embedded::DAMAGED);
+                message_box(embedded::damaged());
                 exit_with_logs(3);
             }
         }
@@ -92,6 +102,7 @@ fn main() {
     select_backend();
     let ui = SetupWindow::new().expect("окно установщика");
     ui.global::<Theme>().set_motion(true);
+    ui.global::<L>().set_english(eh_shared::lang::english());
     let state = Rc::new(State {
         ui: ui.as_weak(),
         args: args.clone(),
@@ -212,7 +223,7 @@ fn wire(state: &Rc<State>, ui: &SetupWindow) {
 
 fn start_setup_mode(state: &Rc<State>, ui: &SetupWindow) {
     let engine = Engine::new(engine_options());
-    ui.set_version_text(format!("версия {}", engine.version()).into());
+    ui.set_version_text(tf!("версия {}", "version {}", engine.version()).into());
     if state.online {
         ui.set_version_text("Проверяем последнюю версию на GitHub…".into());
         resolve_latest(state);
@@ -220,13 +231,18 @@ fn start_setup_mode(state: &Rc<State>, ui: &SetupWindow) {
     let mut folder = Engine::default_install_folder();
     if let Some(existing) = engine.find_existing() {
         let note = if existing.version != engine.version() && !existing.version.is_empty() {
-            format!(
+            tf!(
                 "Найдена версия {}. Файлы будут обновлены до {}; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.",
+                "Version {} was found. The files will be updated to {}; user settings and data in %LOCALAPPDATA% are not affected.",
                 existing.version,
                 engine.version()
             )
         } else {
-            format!("Найдена версия {}. Установка продолжит поверх неё; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.", existing.version)
+            tf!(
+                "Найдена версия {}. Установка продолжит поверх неё; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.",
+                "Version {} was found. Setup will install over it; user settings and data in %LOCALAPPDATA% are not affected.",
+                existing.version
+            )
         };
         ui.set_upgrade_note(note.into());
         folder = existing.folder;
@@ -244,7 +260,7 @@ fn start_setup_mode(state: &Rc<State>, ui: &SetupWindow) {
     ui.on_browse(move || {
         let Some(ui) = w.upgrade() else { return };
         let current = PathBuf::from(ui.get_folder().as_str());
-        let mut dialog = rfd::FileDialog::new().set_title("Выберите папку для установки Editor Helper");
+        let mut dialog = rfd::FileDialog::new().set_title(t("Выберите папку для установки Editor Helper", "Choose a folder for Editor Helper"));
         if current.is_dir() {
             dialog = dialog.set_directory(&current);
         } else if let Some(parent) = current.parent().filter(|p| p.is_dir()) {
@@ -270,7 +286,11 @@ fn start_setup_mode(state: &Rc<State>, ui: &SetupWindow) {
     ui.on_finish(move || {
         if let (Some(ui), Some(folder)) = (s.ui.upgrade(), s.installed.take()) {
             if ui.get_launch() && !sys::launch(&folder.join("EditorHelper.exe")) {
-                message_box(&format!("Не удалось запустить приложение. Запустите его вручную:\n{}", folder.join("EditorHelper.exe").display()));
+                message_box(&tf!(
+                    "Не удалось запустить приложение. Запустите его вручную:\n{}",
+                    "Could not launch the app. Start it manually:\n{}",
+                    folder.join("EditorHelper.exe").display()
+                ));
             }
         }
         let _ = slint::quit_event_loop();
@@ -289,7 +309,7 @@ fn start_setup_mode(state: &Rc<State>, ui: &SetupWindow) {
         let (desktop, menu) = engine.detect_shortcuts();
         ui.set_desktop(desktop);
         ui.set_start_menu(menu);
-        ui.set_progress_title("Обновление Editor Helper".into());
+        ui.set_progress_title(t("Обновление Editor Helper", "Updating Editor Helper").into());
         run_install(state);
     }
 }
@@ -306,13 +326,13 @@ fn resolve_latest(state: &Rc<State>) {
                 let Some(ui) = w.upgrade() else { return };
                 match result {
                     Ok(release) => {
-                        ui.set_version_text(format!("Будет установлена последняя версия {} · {}", release.version, size_text(release.size)).into());
+                        ui.set_version_text(tf!("Будет установлена последняя версия {} · {}", "The latest version {} will be installed · {}", release.version, size_text(release.size)).into());
                         if let Some(existing) = Engine::new(engine_options()).find_existing() {
                             let note = if existing.version == release.version {
-                                format!("Версия {} уже установлена. Установка обновит файлы; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.", existing.version)
+                                tf!("Версия {} уже установлена. Установка обновит файлы; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.", "Version {} is already installed. Setup will refresh the files; user settings and data in %LOCALAPPDATA% are not affected.", existing.version)
                             } else {
-                                format!(
-                                    "Найдена версия {}. Будет установлена последняя версия {}; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.",
+                                tf!(
+                                    "Найдена версия {}. Будет установлена последняя версия {}; настройки и данные пользователя в %LOCALAPPDATA% не затрагиваются.", "Version {} was found. The latest version {} will be installed; user settings and data in %LOCALAPPDATA% are not affected.",
                                     existing.version, release.version
                                 )
                             };
@@ -321,7 +341,7 @@ fn resolve_latest(state: &Rc<State>) {
                         *state.release.borrow_mut() = Some(release);
                     }
                     // Не страшно: при нажатии «Установить» запрос повторится
-                    Err(e) => ui.set_version_text(format!("Последнюю версию узнать не удалось: {e}").into()),
+                    Err(e) => ui.set_version_text(tf!("Последнюю версию узнать не удалось: {e}", "Could not find out the latest version: {e}").into()),
                 }
             });
         });
@@ -330,9 +350,19 @@ fn resolve_latest(state: &Rc<State>) {
 
 fn size_text(bytes: u64) -> String {
     if bytes == 0 {
-        return "размер неизвестен".into();
+        return t("размер неизвестен", "size unknown").into();
     }
-    format!("{:.1} МБ", bytes as f64 / 1048576.0).replace('.', ",")
+    tf!("{} МБ", "{} MB", decimal(bytes as f64 / 1048576.0))
+}
+
+/// Число с одним знаком после запятой: в русском — запятая, в английском — точка.
+fn decimal(value: f64) -> String {
+    let text = format!("{value:.1}");
+    if eh_shared::lang::english() {
+        text
+    } else {
+        text.replace('.', ",")
+    }
 }
 
 fn update_path_hint(ui: &SetupWindow, engine: &Engine) {
@@ -347,8 +377,8 @@ fn update_path_hint(ui: &SetupWindow, engine: &Engine) {
     let free = sys::free_space(Path::new(folder.trim()));
     let hint = match (problems.first(), free) {
         (Some(p), _) => p.clone(),
-        (None, Some(f)) => format!("Требуется ~{need} МБ · свободно {} ГБ", format!("{:.1}", f as f64 / 1073741824.0).replace('.', ",")),
-        (None, None) => format!("Требуется ~{need} МБ"),
+        (None, Some(f)) => tf!("Требуется ~{need} МБ · свободно {} ГБ", "About {need} MB required · {} GB free", decimal(f as f64 / 1073741824.0)),
+        (None, None) => tf!("Требуется ~{need} МБ", "About {need} MB required"),
     };
     ui.set_path_hint(hint.into());
     ui.set_can_install(problems.is_empty());
@@ -367,9 +397,9 @@ fn run_install(state: &Rc<State>) {
     ui.set_progress_file("".into());
     ui.set_progress_detail(
         if state.args.update && state.args.wait_pid.is_some() {
-            "Ожидание закрытия приложения…"
+            t("Ожидание закрытия приложения…", "Waiting for the app to close…")
         } else {
-            "Подготовка…"
+            t("Подготовка…", "Preparing…")
         }
         .into(),
     );
@@ -424,15 +454,19 @@ fn run_install(state: &Rc<State>) {
                 Ok(release) => {
                     let dir = std::env::temp_dir().join(format!("EditorHelper-Online-{}", std::process::id()));
                     download_dir = Some(dir.clone());
-                    let title = format!("Загрузка Editor Helper {}", release.version);
+                    let title = tf!("Загрузка Editor Helper {}", "Downloading Editor Helper {}", release.version);
                     progress(Progress { percent: if release.size > 0 { 0 } else { -1 }, stage: Some(format!("{title}…")), file: None });
                     set_downloading(&w, true);
                     let started = Instant::now();
                     let report = |done: u64, total: u64| {
-                        let mb = |b: f64| format!("{:.1}", b / 1048576.0).replace('.', ",");
-                        let amount = if total > 0 { format!("{} из {} МБ", mb(done as f64), mb(total as f64)) } else { format!("{} МБ", mb(done as f64)) };
+                        let mb = |b: f64| decimal(b / 1048576.0);
+                        let amount = if total > 0 {
+                            tf!("{} из {} МБ", "{} of {} MB", mb(done as f64), mb(total as f64))
+                        } else {
+                            tf!("{} МБ", "{} MB", mb(done as f64))
+                        };
                         let secs = started.elapsed().as_secs_f64();
-                        let speed = if secs >= 0.5 { format!(" · {} МБ/с", mb(done as f64 / secs)) } else { String::new() };
+                        let speed = if secs >= 0.5 { tf!(" · {} МБ/с", " · {} MB/s", mb(done as f64 / secs)) } else { String::new() };
                         progress(Progress {
                             percent: if total > 0 { (done * 100 / total).min(99) as i32 } else { -1 },
                             stage: Some(title.clone()),
@@ -462,7 +496,11 @@ fn run_install(state: &Rc<State>) {
         if let Some(dir) = download_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
-        eh_shared::diagnostics::log(if result.is_ok() { eh_shared::diagnostics::Level::Info } else { eh_shared::diagnostics::Level::Error }, "installer", &format!("install {}: {:?}", options.folder, result.as_ref().err()));
+        eh_shared::diagnostics::log(
+            if result.is_ok() { eh_shared::diagnostics::Level::Info } else { eh_shared::diagnostics::Level::Error },
+            "installer",
+            &format!("install {}: {:?}", options.folder, result.as_ref().err()),
+        );
         let folder = engine.installed_folder.clone();
         let _ = slint::invoke_from_event_loop(move || {
             STATE.with(|s| {
@@ -478,9 +516,9 @@ fn run_install(state: &Rc<State>) {
                     Ok(()) => {
                         let folder = folder.unwrap_or_else(|| PathBuf::from(options.folder.trim()));
                         EXIT_CODE.store(0, Ordering::Relaxed);
-                        ui.set_progress_detail("Готово".into());
+                        ui.set_progress_detail(t("Готово", "Done").into());
                         ui.set_progress_file("".into());
-                        ui.set_done_text(format!("Установлено в {}", folder.display()).into());
+                        ui.set_done_text(tf!("Установлено в {}", "Installed to {}", folder.display()).into());
                         state.installed.set(Some(folder.clone()));
                         if state.args.update {
                             // Автообновление: сразу новая версия, мастер не нужен
@@ -502,7 +540,7 @@ fn run_install(state: &Rc<State>) {
                     Err(e) => {
                         EXIT_CODE.store(1, Ordering::Relaxed);
                         state.restored.set(e.previous_restored);
-                        ui.set_progress_detail("Установка прервана".into());
+                        ui.set_progress_detail(t("Установка прервана", "Installation interrupted").into());
                         ui.set_progress_file("".into());
                         ui.set_progress_percent("".into());
                         ui.set_progress_indeterminate(false);
@@ -536,8 +574,8 @@ fn start_uninstall_mode(state: &Rc<State>, ui: &SetupWindow) {
     let u = Uninstaller::new(UninstallOptions::default().with_test_overrides());
     ui.set_folder_text(
         match u.find_install() {
-            Some(f) => format!("Папка: {}", f.display()),
-            None => "Установка не найдена: файлы приложения уже отсутствуют. Удалятся оставшиеся ярлыки и запись в списке программ.".into(),
+            Some(f) => tf!("Папка: {}", "Folder: {}", f.display()),
+            None => t("Установка не найдена: файлы приложения уже отсутствуют. Удалятся оставшиеся ярлыки и запись в списке программ.", "The installation was not found: the application files are already gone. The remaining shortcuts and the entry in the list of programs will be removed.").into(),
         }
         .into(),
     );
@@ -549,7 +587,7 @@ fn start_uninstall_mode(state: &Rc<State>, ui: &SetupWindow) {
         }
         ui.set_ustage(UStage::Progress);
         ui.set_progress_indeterminate(true);
-        ui.set_progress_detail("Удаление файлов…".into());
+        ui.set_progress_detail(t("Удаление файлов…", "Removing files…").into());
         let w = ui.as_weak();
         std::thread::spawn(move || {
             let u = Uninstaller::new(UninstallOptions::default().with_test_overrides());
@@ -579,9 +617,9 @@ fn start_uninstall_mode(state: &Rc<State>, ui: &SetupWindow) {
                 if let Some(ui) = w.upgrade() {
                     ui.set_done_note(
                         if result.failed.is_empty() {
-                            "Файлы приложения и ярлыки удалены.\nНастройки и данные аккаунта сохранены в %LOCALAPPDATA%\\EditorHelper.".to_string()
+                            t("Файлы приложения и ярлыки удалены.\nНастройки и данные аккаунта сохранены в %LOCALAPPDATA%\\EditorHelper.", "The application files and shortcuts were removed.\nSettings and account data are kept in %LOCALAPPDATA%\\EditorHelper.").to_string()
                         } else {
-                            format!("Не удалось удалить файлов: {} (они заняты другой программой).\nЗакройте её или перезагрузите компьютер и запустите удаление снова.", result.failed.len())
+                            tf!("Не удалось удалить файлов: {} (они заняты другой программой).\nЗакройте её или перезагрузите компьютер и запустите удаление снова.", "Could not remove files: {} (they are in use by another program).\nClose it or restart the computer and run the uninstall again.", result.failed.len())
                         }
                         .into(),
                     );
@@ -694,7 +732,10 @@ fn autopilot(state: &Rc<State>, uninstall: bool) {
         && (uninstall || state.args.update || engine_env_dir("EH_SETUP_FOLDER").is_some());
     if !isolated {
         log("autopilot refused: EH_SETUP_REGISTRY_KEY/EH_SETUP_FOLDER not set, real installation would be touched");
-        message_box("Автопроверка установщика запускается только с тестовыми EH_SETUP_REGISTRY_KEY и EH_SETUP_FOLDER.");
+        message_box(t(
+            "Автопроверка установщика запускается только с тестовыми EH_SETUP_REGISTRY_KEY и EH_SETUP_FOLDER.",
+            "The installer self-check runs only with the test EH_SETUP_REGISTRY_KEY and EH_SETUP_FOLDER.",
+        ));
         exit_with_logs(1);
     }
     let _ = std::fs::create_dir_all(&dir);

@@ -12,6 +12,8 @@
 //! приложения тоже: удаляются только файлы из манифеста прошлой установки. Права
 //! администратора не нужны: по умолчанию — папка пользователя и HKCU.
 
+use eh_shared::lang::t;
+use eh_shared::tf;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -256,7 +258,7 @@ impl Engine {
         let source = match &self.o.payload {
             PayloadSource::Auto => match self.embedded_location()? {
                 Some(_) => PayloadSource::Auto,
-                None => self.dev_payload().ok_or(embedded::DAMAGED)?,
+                None => self.dev_payload().ok_or_else(embedded::damaged)?,
             },
             other => other.clone(),
         };
@@ -264,7 +266,7 @@ impl Engine {
             PayloadSource::Directory(dir) => copy_dir(&dir, destination).map_err(|e| e.to_string()),
             PayloadSource::Archive(a) => payload::extract_file(&a, destination).map(|_| ()).map_err(|e| e.to_string()),
             PayloadSource::Auto | PayloadSource::Embedded(_) => {
-                let loc = self.embedded_location()?.ok_or(embedded::DAMAGED)?;
+                let loc = self.embedded_location()?.ok_or_else(embedded::damaged)?;
                 // Битый файл не должен дойти до замены: сначала контрольная сумма
                 embedded::verify_hash(&loc).map_err(|e| e.to_string())?;
                 payload::extract(embedded::open(&loc).map_err(|e| e.to_string())?, destination, |_| {}).map(|_| ()).map_err(|e| e.to_string())
@@ -274,12 +276,12 @@ impl Engine {
 
     /// Полная проверка вшитого payload без записи на диск (`--self-check` при сборке).
     pub fn verify_embedded(&self) -> Result<Vec<payload::Entry>, String> {
-        let loc = self.embedded_location()?.ok_or("В установщик не вшит payload.")?;
+        let loc = self.embedded_location()?.ok_or(t("В установщик не вшит payload.", "The installer has no embedded payload."))?;
         embedded::verify_hash(&loc).map_err(|e| e.to_string())?;
         let entries = payload::list(embedded::open(&loc).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         for required in &self.o.required_files {
             if !entries.iter().any(|e| e.path.eq_ignore_ascii_case(required)) {
-                return Err(format!("В установщике нет {required}: сборка повреждена."));
+                return Err(tf!("В установщике нет {required}: сборка повреждена.", "The installer is missing {required}: the build is damaged."));
             }
         }
         Ok(entries)
@@ -288,7 +290,7 @@ impl Engine {
     fn validate_payload(&self, folder: &Path) -> Result<(), String> {
         for required in &self.o.required_files {
             if !folder.join(required).is_file() {
-                return Err(format!("В установщике нет {required}: сборка повреждена."));
+                return Err(tf!("В установщике нет {required}: сборка повреждена.", "The installer is missing {required}: the build is damaged."));
             }
         }
         Ok(())
@@ -335,38 +337,52 @@ impl Engine {
     pub fn install(&mut self, options: &InstallOptions, progress: &dyn Fn(Progress)) -> Result<(), InstallError> {
         let report = |percent: i32, stage: &str, file: Option<&str>| progress(Progress { percent, stage: Some(stage.into()), file: file.map(String::from) });
         if options.folder.trim().is_empty() {
-            return Err(fail("Не указана папка установки.", true));
+            return Err(fail(t("Не указана папка установки.", "The installation folder is not specified."), true));
         }
-        let target = std::path::absolute(options.folder.trim()).map_err(|e| fail(format!("Путь установки некорректен: {e}"), true))?;
+        let target = std::path::absolute(options.folder.trim())
+            .map_err(|e| fail(tf!("Путь установки некорректен: {e}", "The installation path is invalid: {e}"), true))?;
 
-        report(-1, "Проверка системы…", None);
+        report(-1, t("Проверка системы…", "Checking the system…"), None);
         let mut problems = requirements::os_problems(sys::os_build());
         problems.extend(requirements::folder_problems(&target.to_string_lossy(), self.required_mb * 1024 * 1024, sys::free_space));
         if !problems.is_empty() {
             return Err(fail(problems.join("\n"), true));
         }
         if let Err(e) = std::fs::create_dir_all(&target) {
-            return Err(fail(format!("Не удалось создать папку:\n{}\n\n{e}", target.display()), true));
+            return Err(fail(tf!("Не удалось создать папку:\n{}\n\n{e}", "Could not create the folder:\n{}\n\n{e}", target.display()), true));
         }
         if !sys::is_writable(&target, true) {
             return Err(fail(
-                format!("Нет прав на запись в папку:\n{}\n\nВыберите другую папку или запустите установщик от имени администратора.", target.display()),
+                tf!(
+                    "Нет прав на запись в папку:\n{}\n\nВыберите другую папку или запустите установщик от имени администратора.",
+                    "No permission to write to the folder:\n{}\n\nChoose another folder or run the installer as administrator.",
+                    target.display()
+                ),
                 true,
             ));
         }
 
         // Прошлый запуск мог оборваться посреди замены файлов
-        report(-1, "Проверка прошлой установки…", None);
+        report(-1, t("Проверка прошлой установки…", "Checking the previous installation…"), None);
         recover_incomplete(&target);
 
         if self.o.close_running_app {
-            report(-1, "Завершение запущенного приложения…", None);
+            report(-1, t("Завершение запущенного приложения…", "Closing the running app…"), None);
             if !sys::close_running_app(&target.join("EditorHelper.exe"), 5000) {
-                return Err(fail("Editor Helper сейчас запущен и не закрывается. Закройте приложение и повторите установку.", true));
+                return Err(fail(
+                    t(
+                        "Editor Helper сейчас запущен и не закрывается. Закройте приложение и повторите установку.",
+                        "Editor Helper is running and does not close. Close the app and try the installation again.",
+                    ),
+                    true,
+                ));
             }
         }
 
-        let temp = std::env::temp_dir().join(format!("EditorHelper-Setup-{}-{}", std::process::id(), nanos()));
+        // счётчик: две установки в одном процессе не должны получить одну папку
+        static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temp = std::env::temp_dir().join(format!("EditorHelper-Setup-{}-{}-{run}", std::process::id(), nanos()));
         let staging = target.join(STAGING_DIR);
         let before = if options.register { self.find_existing() } else { None };
         self.created_shortcuts.clear();
@@ -401,7 +417,7 @@ impl Engine {
         committing: &mut bool,
         report: &dyn Fn(i32, &str, Option<&str>),
     ) -> Result<(), String> {
-        report(-1, "Распаковка файлов установки…", None);
+        report(-1, t("Распаковка файлов установки…", "Unpacking the installation files…"), None);
         self.extract_payload(temp)?;
         self.validate_payload(temp)?;
         self.checkpoint("extracted")?;
@@ -420,7 +436,7 @@ impl Engine {
         self.installed_folder = Some(target.to_path_buf());
 
         if options.register {
-            report(-1, "Регистрация в системе…", None);
+            report(-1, t("Регистрация в системе…", "Registering in the system…"), None);
             self.create_shortcuts(target, options);
             sys::register_uninstall(&self.o.registry_key, target, &self.o.version)?;
         }
@@ -429,7 +445,7 @@ impl Engine {
         manifest.save(target).map_err(|e| e.to_string())?;
         mark_committed(target).map_err(|e| e.to_string())?;
         finish_cleanup(target);
-        report(100, "Готово", None);
+        report(100, t("Готово", "Done"), None);
         Ok(())
     }
 
@@ -453,7 +469,7 @@ impl Engine {
 
         let mut journal = Journal { state: "backing-up".into(), new: new_files.clone(), old: stale.clone() };
         write_journal(target, &journal).map_err(|e| e.to_string())?;
-        report(90, "Замена файлов…", None);
+        report(90, t("Замена файлов…", "Replacing files…"), None);
 
         // Шаг 1: всё, что лежит на местах новых и устаревших файлов, — в rollback
         for rel in new_files.iter().chain(stale.iter()) {
@@ -478,7 +494,7 @@ impl Engine {
             let to = path_safe::combine(target, rel)?;
             std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::rename(&from, &to).map_err(|e| format!("{rel}: {e}"))?;
-            report(90 + ((i + 1) * 9 / count) as i32, "Замена файлов…", None);
+            report(90 + ((i + 1) * 9 / count) as i32, t("Замена файлов…", "Replacing files…"), None);
         }
         // Пустые папки от убранных файлов прошлой версии
         for rel in &stale {
@@ -535,12 +551,19 @@ impl Engine {
 }
 
 fn describe_failure(e: &str, restored: bool) -> String {
-    format!(
+    tf!(
         "Установка не завершена: {e}\n\n{}",
+        "The installation was not completed: {e}\n\n{}",
         if restored {
-            "Прежняя версия возвращена на место, приложение продолжит работать как раньше."
+            t(
+                "Прежняя версия возвращена на место, приложение продолжит работать как раньше.",
+                "The previous version was put back, the app will keep working as before.",
+            )
         } else {
-            "Не удалось полностью вернуть прежнюю версию. Запустите установщик ещё раз: он дочистит и восстановит файлы."
+            t(
+                "Не удалось полностью вернуть прежнюю версию. Запустите установщик ещё раз: он дочистит и восстановит файлы.",
+                "The previous version could not be fully restored. Run the installer again: it will clean up and restore the files.",
+            )
         }
     )
 }
@@ -556,12 +579,16 @@ fn stage_files(source: &Path, staging: &Path, manifest: &Manifest, report: &dyn 
         let from = path_safe::combine(source, &file.path)?;
         let to = path_safe::combine(staging, &file.path)?;
         std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-        report((done * 90 / total) as i32, &format!("Копирование файлов… {:.1} из {total_mb:.1} МБ", done as f64 / 1024.0 / 1024.0), Some(&file.path));
+        report(
+            (done * 90 / total) as i32,
+            &tf!("Копирование файлов… {:.1} из {total_mb:.1} МБ", "Copying files… {:.1} of {total_mb:.1} MB", done as f64 / 1024.0 / 1024.0),
+            Some(&file.path),
+        );
         copy_with_retry(&from, &to)?;
         // Битая копия (диск, антивирус) не должна заменить рабочие файлы
         let (size, sha) = manifest::hash_file(&to).map_err(|e| e.to_string())?;
         if size != file.size || !sha.eq_ignore_ascii_case(&file.sha256) {
-            return Err(format!("Файл {} скопирован с ошибкой.", file.path));
+            return Err(tf!("Файл {} скопирован с ошибкой.", "The file {} was copied with an error.", file.path));
         }
         done += file.size;
     }

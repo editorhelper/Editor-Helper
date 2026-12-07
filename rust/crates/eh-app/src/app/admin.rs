@@ -32,6 +32,8 @@ pub struct AdminState {
     pub reload_queued: bool,
     pub editing: Option<AdminResource>,
     pub pending_source: Option<AdminFileSource>,
+    pub preview_cover: Option<slint::Image>,
+    pub preview_generated: bool,
     /// Найденный по Telegram ID пользователь (блок «Устройство пользователя»)
     pub user: Option<eh_client::admin::AdminUser>,
 }
@@ -61,6 +63,7 @@ fn describe_source(source: Option<&AdminFileSource>) -> String {
 fn status_text(r: &AdminResource) -> String {
     match r.status.as_str() {
         "published" => t("Опубликовано", "Published"),
+        "private" => t("Только для меня", "Only me"),
         "scheduled" => match r.scheduled_at.as_deref().and_then(parse_date) {
             Some(at) => format!("{} {}", t("Запланировано на", "Scheduled for"), at.with_timezone(&chrono::Local).format("%d.%m %H:%M")),
             None => t("Запланировано", "Scheduled"),
@@ -87,6 +90,7 @@ impl App {
         ui.set_admin_status_filters(choices(&[
             ("", &t("Все статусы", "All statuses")),
             ("published", &t("Опубликовано", "Published")),
+            ("private", &t("Только для меня", "Only me")),
             ("draft", &t("Черновик", "Draft")),
             ("scheduled", &t("Запланировано", "Scheduled")),
         ]));
@@ -134,9 +138,13 @@ impl App {
         ui.set_admin_loading(true);
         ui.set_admin_error(SharedString::new());
         ui.set_admin_summary(SharedString::new());
+        let token = self.session.borrow().as_ref().and_then(|s| s.token());
         self.rt.spawn(async move {
             let result = svc.list().await;
             post(move |app| {
+                if app.admin_service().is_none() || app.session.borrow().as_ref().and_then(|s| s.token()) != token {
+                    return;
+                }
                 let ui = app.ui();
                 app.admin_state.borrow_mut().busy = false;
                 ui.set_admin_loading(false);
@@ -211,6 +219,7 @@ impl App {
         self.admin_state.borrow_mut().page = page;
         let all = self.admin_state.borrow().resources.clone();
         let published = all.iter().filter(|r| r.status == "published").count();
+        let private = all.iter().filter(|r| r.status == "private").count();
         let draft = all.iter().filter(|r| r.status == "draft").count();
         let scheduled = all.iter().filter(|r| r.status == "scheduled").count();
         ui.set_admin_summary(
@@ -218,13 +227,13 @@ impl App {
                 t("В каталоге пока нет карточек — создайте первую.", "There are no cards yet — create the first one.")
             } else if is_russian() {
                 format!(
-                    "Всего {} · опубликовано {published} · черновиков {draft} · запланировано {scheduled}{}",
+                    "Всего {} · опубликовано {published} · только для меня {private} · черновиков {draft} · запланировано {scheduled}{}",
                     all.len(),
                     if filtered.len() != all.len() { format!(" · в выборке {}", filtered.len()) } else { String::new() }
                 )
             } else {
                 format!(
-                    "Total {} · published {published} · drafts {draft} · scheduled {scheduled}{}",
+                    "Total {} · published {published} · only me {private} · drafts {draft} · scheduled {scheduled}{}",
                     all.len(),
                     if filtered.len() != all.len() { format!(" · shown {}", filtered.len()) } else { String::new() }
                 )
@@ -240,19 +249,29 @@ impl App {
                 if let Some(v) = r.version.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
                     badges.push(format!("v{v}").into());
                 }
-                if let Some(c) = r.category.as_deref().filter(|c| !c.trim().is_empty()) {
+                // список — на языке интерфейса; без перевода остаётся русский текст
+                let english = r.en.as_ref().filter(|_| eh_client::lang::english());
+                let category = english.map(|e| e.category.as_str()).filter(|c| !c.trim().is_empty()).or(r.category.as_deref());
+                if let Some(c) = category.filter(|c| !c.trim().is_empty()) {
                     badges.push(c.into());
                 }
+                let description = english.map(|e| e.description.as_str()).filter(|d| !d.trim().is_empty()).unwrap_or(&r.description);
                 badges.push(describe_source(r.source.as_ref()).into());
+                if !r.l10n.missing.is_empty() {
+                    badges.push(t("EN: нет перевода", "EN: not translated").into());
+                } else if !r.l10n.stale.is_empty() {
+                    badges.push(t("EN: перевод устарел", "EN: translation outdated").into());
+                }
                 let mut dates = format!("{} {}", t("Изменено", "Changed"), date_text(&r.updated_at).unwrap_or_else(|| "—".into()));
                 if let Some(p) = date_text(&r.published_at) {
                     dates.push_str(&format!(" · {} {p}", t("опубликовано", "published")));
                 }
                 let problem = r.schedule_error.clone().or_else(|| r.all_packages().iter().find_map(|p| p.last_error.clone())).unwrap_or_default();
+                let problem = eh_client::remote_text::localize(&problem);
                 AdminRow {
                     id: r.id.clone().into(),
                     title: if r.title.trim().is_empty() { t("(без названия)", "(untitled)") } else { r.title.clone() }.into(),
-                    subtitle: if r.description.trim().is_empty() { t("Без описания", "No description") } else { r.description.clone() }.into(),
+                    subtitle: if description.trim().is_empty() { t("Без описания", "No description") } else { description.to_string() }.into(),
                     status: r.status.clone().into(),
                     status_text: status_text(r).into(),
                     badges: ModelRc::new(VecModel::from(badges)),
@@ -295,6 +314,7 @@ impl App {
         let _ = svc;
         let message = match action {
             "publish" => l("Card published"),
+            "publish-private" => t("Карточка опубликована только для тебя", "Card published only for you"),
             "unpublish" => l("Card unpublished"),
             _ => l("Copy created"),
         };
@@ -368,7 +388,8 @@ impl App {
         ]));
         ui.set_editor_statuses(choices(&[
             ("draft", &t("Черновик", "Draft")),
-            ("published", &t("Опубликовано", "Published")),
+            ("published", &t("Опубликовано для всех", "Published for everyone")),
+            ("private", &t("Только для меня", "Only me")),
             ("scheduled", &t("Запланировано", "Scheduled")),
         ]));
         ui.set_editor_modes(choices(&[
@@ -405,6 +426,7 @@ impl App {
 
         let r = resource.clone().unwrap_or_else(|| AdminResource { kind: "Program".into(), installation_type: "Installer".into(), ..Default::default() });
         let external = r.source.as_ref().filter(|s| s.kind.eq_ignore_ascii_case("http")).and_then(|s| s.external_url.clone()).unwrap_or_default();
+        let en = r.en.clone().unwrap_or_default();
         let data = EditorData {
             id: r.id.clone().into(),
             is_new: resource.is_none(),
@@ -418,6 +440,12 @@ impl App {
             version: r.version.clone().unwrap_or_default().into(),
             author: r.author.clone().unwrap_or_default().into(),
             tags: r.tags.join(", ").into(),
+            en_description: en.description.clone().into(),
+            en_long_description: en.long_description.clone().unwrap_or_default().into(),
+            en_category: en.category.clone().into(),
+            en_author: en.author.clone().unwrap_or_default().into(),
+            en_tags: en.tags.join(", ").into(),
+            en_note: l10n_note(&r.l10n).into(),
             supported_versions: r.supported_versions.join(", ").into(),
             installation_type: r.installation_type.clone().into(),
             status: if r.status == "hidden" { "draft".into() } else { r.status.clone().into() },
@@ -452,8 +480,33 @@ impl App {
             let mut s = self.admin_state.borrow_mut();
             s.editing = Some(r);
             s.pending_source = None;
+            s.preview_cover = None;
+            s.preview_generated = false;
         }
         self.update_editor_preview();
+        if resource.as_ref().is_some_and(|r| r.banner.is_some()) {
+            if let Some(svc) = self.admin_service() {
+                let id = resource.as_ref().unwrap().id.clone();
+                self.rt.spawn(async move {
+                    let bytes = svc.fetch_banner(&id).await;
+                    let generated = bytes.as_ref().is_some_and(|b| eh_cover::looks_generated(b));
+                    let pixels = match bytes {
+                        Some(bytes) => super::cards::decode_cover_worker(bytes).await,
+                        None => None,
+                    };
+                    post(move |app| {
+                        if app.ui().get_editor().id.as_str() != id || !app.ui().get_editor_open() {
+                            return;
+                        }
+                        let mut state = app.admin_state.borrow_mut();
+                        state.preview_cover = pixels.map(slint::Image::from_rgba8);
+                        state.preview_generated = generated;
+                        drop(state);
+                        app.update_editor_preview();
+                    });
+                });
+            }
+        }
         ui.set_editor_open(true);
         // Предпросмотр следит за формой
         let weak = Rc::downgrade(self);
@@ -468,9 +521,14 @@ impl App {
         std::mem::forget(timer);
     }
 
-    fn update_editor_preview(self: &Rc<Self>) {
+    pub(super) fn update_editor_preview(self: &Rc<Self>) {
         let ui = self.ui();
         let e = ui.get_editor();
+        let (cover, generated) = {
+            let state = self.admin_state.borrow();
+            (state.preview_cover.clone(), state.preview_generated)
+        };
+        let art = if generated && self.effects_on() { self.art_for(e.title.as_str()).flatten() } else { None };
         let preview = CardData {
             id: e.id.clone(),
             title: if e.title.is_empty() { t("Название карточки", "Card title").into() } else { e.title.clone() },
@@ -480,7 +538,11 @@ impl App {
                 e.description.clone()
             },
             kind: e.kind.clone(),
+            owner_only: e.status == "private",
             application: e.application.clone(),
+            has_cover: cover.is_some() || art.is_some(),
+            cover: art.as_ref().map(|a| a.flat.clone()).or(cover).unwrap_or_default(),
+            art: art.unwrap_or_default(),
             footer: if e.version.trim().is_empty() { t("версия не указана", "version not specified") } else { format!("v{}", e.version.trim()) }.into(),
             ..Default::default()
         };
@@ -556,9 +618,11 @@ impl App {
                     if let Some(i) = v["recipe"]["installer"].as_str() {
                         text.push_str(&format!(" · {} {i}", t("установщик", "installer")));
                     }
-                    let review: Vec<&str> =
-                        v["recipe"]["review"].as_array().map(|a| a.iter().filter_map(|r| r["reason"].as_str()).collect()).unwrap_or_default();
-                    let problem = v["problem"].as_str().map(str::to_string).unwrap_or_default();
+                    let review: Vec<String> = v["recipe"]["review"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|r| r["reason"].as_str()).map(eh_client::remote_text::localize).collect())
+                        .unwrap_or_default();
+                    let problem = v["problem"].as_str().map(eh_client::remote_text::localize).unwrap_or_default();
                     let mut issues = if review.is_empty() {
                         String::new()
                     } else {
@@ -757,6 +821,13 @@ impl App {
             version: opt(&e.version),
             author: opt(&e.author),
             tags: split(&e.tags),
+            en: Some(eh_client::model::ResourceTexts {
+                description: e.en_description.trim().to_string(),
+                long_description: opt(&e.en_long_description),
+                category: e.en_category.trim().to_string(),
+                author: opt(&e.en_author),
+                tags: split(&e.en_tags),
+            }),
             supported_versions: split(&e.supported_versions),
             installation_type: e.installation_type.to_string(),
             status: e.status.to_string(),
@@ -783,7 +854,8 @@ impl App {
             packages
                 .iter()
                 .map(|p| {
-                    let old = old_packages.iter().find(|o| o.post_url == p.post_url.as_str());
+                    let old =
+                        old_packages.iter().find(|o| if p.id.is_empty() { o.post_url == p.post_url.as_str() } else { o.id.as_deref() == Some(p.id.as_str()) });
                     let method = opt(&p.method);
                     // Тип и автор сборки отправляются, только если их есть с чем сравнить
                     // или владелец их задал: неизменённое сервер не зафиксирует как ручное
@@ -825,8 +897,13 @@ impl App {
                 let ui = app.ui();
                 ui.set_editor_busy(false);
                 match result {
-                    Ok(_) => {
-                        app.toast(&if is_new { l("Card created") } else { l("Card saved") }, true);
+                    Ok(saved) => {
+                        let done = if is_new { l("Card created") } else { l("Card saved") };
+                        // пропуск в английской версии виден сразу, а не только в списке
+                        match l10n_note(&saved.l10n) {
+                            note if note.is_empty() => app.toast(&done, true),
+                            note => app.toast(&format!("{done}. {note}"), false),
+                        }
                         app.catalog.borrow().clear_cache();
                         app.close_editor(true);
                         app.admin_reload();
@@ -842,8 +919,31 @@ impl App {
     }
 }
 
+/// «Нет английского текста: краткое описание, теги» — пусто, когда перевод полный.
+fn l10n_note(state: &eh_client::admin::AdminL10n) -> String {
+    let name = |field: &String| match field.as_str() {
+        "description" => t("краткое описание", "short description"),
+        "longDescription" => t("полное описание", "full description"),
+        "category" => t("категория", "category"),
+        "author" => t("автор", "author"),
+        "tags" => t("теги", "tags"),
+        "links" => t("подписи ссылок", "link labels"),
+        other => other.to_string(),
+    };
+    let list = |fields: &[String]| fields.iter().map(name).collect::<Vec<_>>().join(", ");
+    let mut parts = vec![];
+    if !state.missing.is_empty() {
+        parts.push(format!("{} {}", t("Нет английского текста:", "No English text for:"), list(&state.missing)));
+    }
+    if !state.stale.is_empty() {
+        parts.push(format!("{} {}", t("Русский текст изменился после перевода:", "The Russian text changed after the translation:"), list(&state.stale)));
+    }
+    parts.join(". ")
+}
+
 fn package_form(p: &AdminPackage) -> PackageForm {
     PackageForm {
+        id: p.id.clone().unwrap_or_default().into(),
         version: p.version.clone().unwrap_or_default().into(),
         post_url: p.post_url.clone().into(),
         mode: if p.mode.is_empty() { "auto".into() } else { p.mode.clone().into() },
@@ -875,7 +975,12 @@ fn package_form(p: &AdminPackage) -> PackageForm {
         review_text: if p.review.is_empty() {
             SharedString::new()
         } else {
-            format!("{} {}", t("Требует проверки:", "Needs review:"), p.review.iter().map(|r| r.reason.as_str()).collect::<Vec<_>>().join(" ")).into()
+            format!(
+                "{} {}",
+                t("Требует проверки:", "Needs review:"),
+                p.review.iter().map(|r| eh_client::remote_text::localize(&r.reason)).collect::<Vec<_>>().join(" ")
+            )
+            .into()
         },
     }
 }
@@ -902,7 +1007,9 @@ fn package_info(p: &AdminPackage) -> String {
     if p.pending {
         parts.push(t("не проверена — в каталоге не видна", "not checked — hidden from the catalog"));
     }
-    if let Some(e) = p.build.as_ref().map(|b| b.evidence.join("; ")).filter(|e| !e.is_empty()) {
+    if let Some(e) =
+        p.build.as_ref().map(|b| b.evidence.iter().map(|e| eh_client::remote_text::localize(e)).collect::<Vec<_>>().join("; ")).filter(|e| !e.is_empty())
+    {
         parts.push(format!("{} {e}", t("основания:", "evidence:")));
     }
     parts.join(" · ")
@@ -947,12 +1054,12 @@ impl App {
                                     "• {} {} — {} · {}{}",
                                     r.card_title.clone().unwrap_or_default(),
                                     r.version.clone().unwrap_or_default(),
-                                    r.build.clone().unwrap_or_default(),
+                                    eh_client::remote_text::localize(r.build.as_deref().unwrap_or_default()),
                                     r.method.as_deref().and_then(eh_shared::install_recipe::InstallMethod::parse).map(|m| m.title()).unwrap_or(""),
                                     if review > 0 { format!(" · {} {review}", t("требует проверки:", "needs review:")) } else { String::new() }
                                 )
                             } else {
-                                format!("• {}: {}", r.post_url, r.error.clone().unwrap_or_default())
+                                format!("• {}: {}", r.post_url, eh_client::remote_text::localize(r.error.as_deref().unwrap_or_default()))
                             });
                         }
                         ui.set_admin_import_result(lines.join("\n").into());

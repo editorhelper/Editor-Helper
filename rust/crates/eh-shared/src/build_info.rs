@@ -12,6 +12,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::lang::t;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum BuildKind {
@@ -45,14 +47,14 @@ impl BuildKind {
         }
     }
 
-    /// Подпись для людей (русский интерфейс).
+    /// Подпись для людей на языке интерфейса.
     pub fn title(&self) -> &'static str {
         match self {
-            BuildKind::Official => "Официальная версия",
+            BuildKind::Official => t("Официальная версия", "Official version"),
             BuildKind::Repack => "RePack",
             BuildKind::Portable => "Portable",
-            BuildKind::Modified => "Модифицированная сборка",
-            BuildKind::Unknown => "Сборка неизвестного происхождения",
+            BuildKind::Modified => t("Модифицированная сборка", "Modified build"),
+            BuildKind::Unknown => t("Сборка неизвестного происхождения", "Build of unknown origin"),
         }
     }
 }
@@ -109,9 +111,9 @@ impl BuildInfo {
     pub fn label(&self) -> String {
         match (self.kind, &self.author) {
             (BuildKind::Repack, Some(a)) => format!("RePack by {a}"),
-            (BuildKind::Repack, None) => "RePack — автор репака не указан".into(),
+            (BuildKind::Repack, None) => t("RePack — автор репака не указан", "RePack — author not specified").into(),
             (BuildKind::Portable, Some(a)) => format!("Portable by {a}"),
-            (BuildKind::Modified, Some(a)) => format!("Модифицированная by {a}"),
+            (BuildKind::Modified, Some(a)) => format!("{} by {a}", t("Модифицированная", "Modified")),
             (k, _) => k.title().into(),
         }
     }
@@ -187,7 +189,7 @@ impl BuildInfo {
         let v = version.trim();
         let build = match self.kind {
             BuildKind::Unknown => return v.to_string(),
-            BuildKind::Official => "Официальная".to_string(),
+            BuildKind::Official => t("Официальная", "Official").to_string(),
             _ => self.label(),
         };
         if v.is_empty() {
@@ -293,6 +295,8 @@ pub fn readable_file_name(name: &str) -> String {
         }
         stem = next;
     }
+    static EXPORT_STAMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-\d{8}T\d{6}Z-\d+-\d+$").unwrap());
+    let stem = EXPORT_STAMP.replace(&stem, "").into_owned();
     // «x86_64» — это 64 бита: после замены «_» на пробел осталось бы «x86 64»
     static X86_64: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)x86[_\-]64").unwrap());
     let stem = X86_64.replace_all(&stem, "x64").into_owned();
@@ -322,7 +326,8 @@ pub fn title_line(text: &str) -> Option<String> {
 fn clean_author(raw: &str) -> Option<String> {
     // «team v.r.» — имя команды из двух слов: точки внутри и в конце — часть имени
     let lower = raw.trim().to_lowercase();
-    if let Some(rest) = ["team ", "group ", "команда ", "команды "].iter().find_map(|p| lower.starts_with(p).then(|| raw.trim()[p.len()..].trim())) {
+    if let Some(rest) = ["team ", "group ", "команда ", "команды "].iter().find_map(|p| lower.starts_with(p).then(|| raw.trim()[p.len()..].trim()))
+    {
         let rest = rest.trim_start_matches(['-', '_', '.']);
         if rest.chars().any(|c| c.is_alphanumeric()) {
             let word = &raw.trim()[..raw.trim().len() - rest.len()].trim();
@@ -404,7 +409,8 @@ pub fn inspect_file(name: &str) -> Option<Finding> {
         });
     }
     // Двоичные модули плагинов — тоже код: «Crack\Element.aex» — пропатченный плагин
-    let executable = [".exe", ".msi", ".com", ".dll", ".aex", ".8bf", ".plugin"].iter().any(|e| lower.ends_with(e)) || SCRIPT_EXT.iter().any(|e| lower.ends_with(e));
+    let executable =
+        [".exe", ".msi", ".com", ".dll", ".aex", ".8bf", ".plugin"].iter().any(|e| lower.ends_with(e)) || SCRIPT_EXT.iter().any(|e| lower.ends_with(e));
     // Папка тоже выдаёт: Crack\amtlib.dll, «Лекарство»\patch.exe
     let path_words = name.split(['/', '\\']).map(readable_file_name).collect::<Vec<_>>().join(" ");
     if executable && LICENSE_TOOL.is_match(&path_words) {

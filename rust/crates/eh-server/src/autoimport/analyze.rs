@@ -113,7 +113,9 @@ fn developer_from_file(name: &str) -> Option<String> {
 
 fn is_notable(name: &str) -> bool {
     let l = name.to_lowercase();
-    [".exe", ".msi", ".aex", ".8bf", ".jsx", ".jsxbin", ".zxp", ".ffx", ".plugin", ".nfo", ".txt", ".url", ".pdf"].iter().any(|e| l.ends_with(e))
+    [".exe", ".msi", ".aex", ".8bf", ".jsx", ".jsxbin", ".zxp", ".ffx", ".plugin", ".nfo", ".txt", ".url", ".pdf", ".rar", ".zip", ".7z"]
+        .iter()
+        .any(|e| l.ends_with(e))
         || l.ends_with("csxs/manifest.xml")
 }
 
@@ -123,7 +125,11 @@ fn unsafe_path(name: &str) -> bool {
 }
 
 /// Чтение заголовков архивов ресурса в фоновом потоке.
-pub(crate) fn list_sets(posts: Arc<dyn PostStore>, files: Vec<PackageFile>, rt: tokio::runtime::Handle) -> (Vec<(String, usize, Result<Listing, String>)>, (u32, u64)) {
+pub(crate) fn list_sets(
+    posts: Arc<dyn PostStore>,
+    files: Vec<PackageFile>,
+    rt: tokio::runtime::Handle,
+) -> (Vec<(String, usize, Result<Listing, String>)>, (u32, u64)) {
     let budget = Budget::new(HEADER_REQUESTS, HEADER_BYTES);
     let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
     let p = plan(&names, "auto", None);
@@ -272,13 +278,22 @@ pub async fn analyze(posts: Arc<dyn PostStore>, unit: &Unit) -> Analysis {
     // справочник знает продукт только по имени файла, верим имени файла
     let file_product = unit.files.first().map(|f| readable_file_name(&f.name)).and_then(|r| product_from_title(&r));
     let raw_product = match (raw_product, file_product) {
-        (Some(t), Some(f)) if unit.product_hint.is_none() && profiles::find(&t).is_none() && profiles::find(&f).is_some() => Some(f),
+        (Some(t), Some(f))
+            if unit.product_hint.is_none()
+                && profiles::find(&t).is_none()
+                && super::curated::find(&t).is_none()
+                && (profiles::find(&f).is_some() || super::curated::find(&f).is_some()) =>
+        {
+            Some(f)
+        }
         (t, f) => t.or(f),
     };
+    let curated = raw_product.as_deref().and_then(super::curated::find);
+    let raw_product = curated.map(|p| p.title.clone()).or(raw_product);
     let profile = raw_product.as_deref().and_then(profiles::find);
     let inner_refs: Vec<&str> = inner.iter().map(String::as_str).collect();
-    let kind_hint = profile.map(|p| p.kind).or_else(|| kind_from(text, &name_refs, &inner_refs));
-    let app_hint = profile.map(|p| p.application).or_else(|| application_from(text));
+    let kind_hint = curated.map(|p| p.kind.as_str()).or_else(|| profile.map(|p| p.kind)).or_else(|| kind_from(text, &name_refs, &inner_refs));
+    let app_hint = curated.map(|p| p.application.as_str()).or_else(|| profile.map(|p| p.application)).or_else(|| application_from(text));
 
     let recipe = generate(&RecipeInput { post_text: text, files: &name_refs, inner: &inner_refs, resource_type: kind_hint, application: app_hint });
     let method = recipe.recipe.method.as_str();
@@ -287,9 +302,9 @@ pub async fn analyze(posts: Arc<dyn PostStore>, unit: &Unit) -> Analysis {
         .map(str::to_string)
         .or_else(|| {
             target_kind.map(|t| match t {
-                eh_shared::install_recipe::TargetKind::AeScripts | eh_shared::install_recipe::TargetKind::AeScriptUiPanels | eh_shared::install_recipe::TargetKind::PsScripts => {
-                    "Script".to_string()
-                }
+                eh_shared::install_recipe::TargetKind::AeScripts
+                | eh_shared::install_recipe::TargetKind::AeScriptUiPanels
+                | eh_shared::install_recipe::TargetKind::PsScripts => "Script".to_string(),
                 eh_shared::install_recipe::TargetKind::CepExtension => "Extension".into(),
                 eh_shared::install_recipe::TargetKind::AePresets => "Preset".into(),
                 _ => "Plugin".into(),
@@ -331,7 +346,7 @@ pub async fn analyze(posts: Arc<dyn PostStore>, unit: &Unit) -> Analysis {
         review.push("Название продукта не найдено ни в тексте поста, ни в именах файлов.".into());
     }
     let version = unit.variant.clone().or_else(|| recipe.build.version.clone());
-    let developer = match profile.map(|p| p.developer).filter(|d| !d.is_empty()) {
+    let developer = match curated.map(|p| p.author.as_str()).or_else(|| profile.map(|p| p.developer)).filter(|d| !d.is_empty()) {
         Some(d) => Some(d.to_string()),
         None => {
             let by = unit.files.iter().find_map(|f| developer_from_file(&f.name));
@@ -343,7 +358,7 @@ pub async fn analyze(posts: Arc<dyn PostStore>, unit: &Unit) -> Analysis {
             by
         }
     };
-    if profile.is_none() {
+    if profile.is_none() && curated.is_none() {
         review.push("Продукта нет в справочнике: описание составлено по тексту поста — проверьте и дополните.".into());
     }
     // Многотомный набор, в котором часть томов ещё не видна
@@ -359,10 +374,12 @@ pub async fn analyze(posts: Arc<dyn PostStore>, unit: &Unit) -> Analysis {
         Some(path) if !path.contains('/') && unit.files.iter().any(|f| f.name.eq_ignore_ascii_case(path)) => {
             unit.files.iter().find(|f| f.name.eq_ignore_ascii_case(path)).cloned().map(PeTarget::Post)
         }
-        Some(path) => entries_for_pe
-            .iter()
-            .find(|(_, e)| e.name.eq_ignore_ascii_case(path))
-            .map(|(vols, e)| PeTarget::Inner { volumes: vols.clone(), entry_name: e.name.clone(), segments: e.segments.clone(), size: e.size }),
+        Some(path) => entries_for_pe.iter().find(|(_, e)| e.name.eq_ignore_ascii_case(path)).map(|(vols, e)| PeTarget::Inner {
+            volumes: vols.clone(),
+            entry_name: e.name.clone(),
+            segments: e.segments.clone(),
+            size: e.size,
+        }),
         None => recipe.recipe.portable_exe.as_deref().and_then(|exe| unit.files.iter().find(|f| f.name.eq_ignore_ascii_case(exe)).cloned().map(PeTarget::Post)),
     };
     let mut installer_meta = None;

@@ -91,8 +91,26 @@ const EN: &[(&str, &str)] = &[
     ("Если вход начали не вы — нажмите «Это не я»: вход отменится, сессии закроются.", "If it wasn't you, press “Not me”: the sign-in is canceled and sessions are closed."),
     ("Это не я", "Not me"),
     ("Вход в Editor Helper", "Sign in to Editor Helper"),
+    ("Подтвердите вход", "Confirm sign-in"),
+    ("Технические работы", "Maintenance"),
+    ("Идут технические работы.", "Maintenance is in progress."),
+    (
+        "Editor Helper временно недоступен из-за технического обслуживания.
+
+Мы работаем над улучшением стабильности и исправлением ошибок.
+
+Приносим извинения за неудобства.",
+        "Editor Helper is temporarily unavailable due to maintenance.
+
+We are working on stability improvements and bug fixes.
+
+We apologize for the inconvenience.",
+    ),
     ("Подтвердите, что это вы", "Confirm it's you"),
-    ("Если вы ничего не запускали — нажмите «Это не я».", "If you didn't start anything, press “Not me”."),
+    (
+        "Нажимайте «Да, войти», только если вход начали вы сами. Если вы ничего не запускали — нажмите «Это не я».",
+        "Press “Yes, sign in” only if you started the sign-in yourself. If you didn't start anything, press “Not me”.",
+    ),
     ("Да, войти", "Yes, sign in"),
     ("другому компьютеру", "another computer"),
     ("Вход не выполнен", "Sign-in failed"),
@@ -128,23 +146,13 @@ const EN: &[(&str, &str)] = &[
     ),
     ("Не удалось проверить подписку", "Couldn't check the subscription"),
     ("Telegram сейчас не ответил. Нажмите «Проверить подписку» ещё раз чуть позже.", "Telegram didn't respond. Press “Check subscription” again a bit later."),
-    ("Подтвердите новое устройство", "Confirm the new device"),
-    ("Первый вход в этот аккаунт на этом компьютере", "First sign-in to this account on this computer"),
-    ("Нажмите число, которое сейчас показано в окне приложения.", "Tap the number currently shown in the app window."),
-    ("Если вы ничего не запускали — нажмите «Это не я» и никому не показывайте числа.", "If you didn't start anything, press “Not me” and don't show the numbers to anyone."),
+    ("Вход на новом компьютере", "Sign-in on a new computer"),
+    ("Первый вход в этот аккаунт на этом устройстве", "First sign-in to this account on this device"),
     ("Кнопка недействительна.", "This button is not valid."),
     ("Вход подтверждён.", "Sign-in confirmed."),
-    ("Нужно выбрать число.", "Pick a number."),
     ("Вход отклонён.", "Sign-in declined."),
     ("Аккаунт заблокирован.", "Account blocked."),
     ("Запрос устарел. Нажмите «Продолжить через Telegram» в Editor Helper ещё раз.", "The request expired. Press “Continue with Telegram” in Editor Helper again."),
-    ("Неверное число.", "Wrong number."),
-    ("Неверное число — вход отменён", "Wrong number — sign-in canceled"),
-    (
-        "Если вы ничего не запускали, никому не показывайте числа. Чтобы войти, нажмите «Продолжить через Telegram» в Editor Helper ещё раз.",
-        "If you didn't start anything, don't show the numbers to anyone. To sign in, press “Continue with Telegram” in Editor Helper again.",
-    ),
-    ("Запрос устарел.", "The request expired."),
     ("Вход отменён.", "Sign-in canceled."),
     ("Кнопка устарела.", "This button is outdated."),
     ("Вход отменён", "Sign-in canceled"),
@@ -208,6 +216,8 @@ const EN: &[(&str, &str)] = &[
     ("Журнал действий", "Activity log"),
     ("Обновить", "Refresh"),
     ("Отвязка устройства — через поддержку.", "Devices are unlinked through support."),
+    ("Сменили компьютер? Отвяжите устройство кнопкой ниже и войдите с нового компьютера.", "New computer? Unlink the device with the button below and sign in from the new one."),
+    ("Отвязать устройство", "Unlink device"),
     ("Аккаунт не найден", "Account not found"),
     ("Сначала войдите через Editor Helper — компьютер привяжется сам.", "Sign in through Editor Helper first — the computer links itself."),
     ("Войдите через Editor Helper — компьютер привяжется автоматически при первом входе.", "Sign in through Editor Helper — the computer links automatically on the first sign-in."),

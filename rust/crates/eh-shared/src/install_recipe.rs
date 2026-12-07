@@ -13,6 +13,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::build_info::{self, BuildInfo, BuildKind};
+use crate::lang::t;
 use crate::package_plan::{plan, PackagePlan, PackageScenario};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -49,10 +50,10 @@ impl InstallMethod {
     }
     pub fn title(&self) -> &'static str {
         match self {
-            InstallMethod::Installer => "Установщик",
-            InstallMethod::Portable => "Portable: распаковка в папку",
-            InstallMethod::Copy => "Копирование в папку редактора",
-            InstallMethod::Manual => "Ручная установка",
+            InstallMethod::Installer => t("Установщик", "Installer"),
+            InstallMethod::Portable => t("Portable: распаковка в папку", "Portable: unpack to a folder"),
+            InstallMethod::Copy => t("Копирование в папку редактора", "Copy to the editor folder"),
+            InstallMethod::Manual => t("Ручная установка", "Manual installation"),
         }
     }
 }
@@ -117,7 +118,7 @@ impl TargetKind {
             TargetKind::AePresets => "After Effects → User Presets",
             TargetKind::PsScripts => "Photoshop → Presets\\Scripts",
             TargetKind::PsPlugins => "Photoshop → Plug-ins",
-            TargetKind::CepExtension => "CEP-расширение (%APPDATA%\\Adobe\\CEP\\extensions)",
+            TargetKind::CepExtension => t("CEP-расширение (%APPDATA%\\Adobe\\CEP\\extensions)", "CEP extension (%APPDATA%\\Adobe\\CEP\\extensions)"),
         }
     }
     /// Какие файлы относятся к этой цели (остальное из архива не копируется).
@@ -200,12 +201,12 @@ impl Recipe {
 /// Описание стратегии проверки для админки.
 pub fn detection_title(strategy: &str) -> &'static str {
     match strategy {
-        "files" => "Файлы плагина в папке редактора",
-        "portable" => "Главный EXE в выбранной папке",
-        "uninstall" => "Запись в «Установленных приложениях»",
-        "exe" => "Файл программы (и его версия)",
-        "registry" => "Ключ реестра",
-        _ => "Не определена — установку нельзя подтвердить",
+        "files" => t("Файлы плагина в папке редактора", "Plugin files in the editor folder"),
+        "portable" => t("Главный EXE в выбранной папке", "Main EXE in the chosen folder"),
+        "uninstall" => t("Запись в «Установленных приложениях»", "Entry in “Installed apps”"),
+        "exe" => t("Файл программы (и его версия)", "Program file (and its version)"),
+        "registry" => t("Ключ реестра", "Registry key"),
+        _ => t("Не определена — установку нельзя подтвердить", "Not set — the installation cannot be confirmed"),
     }
 }
 
@@ -511,6 +512,17 @@ pub fn generate(input: &RecipeInput) -> Analysis {
         recipe.method = InstallMethod::Manual;
         recipe.detection_strategy = "none".into();
         recipe.review("method", p.problem.clone().unwrap_or_else(|| "Не удалось определить способ установки.".into()));
+    }
+    let nested = input.inner.iter().any(|n| [".rar", ".zip", ".7z"].iter().any(|ext| has_ext(n, ext)));
+    if archives && nested && !inner_payload && !inner_installer {
+        recipe.method = InstallMethod::Manual;
+        recipe.installer = None;
+        recipe.target = None;
+        recipe.detection_strategy = "none".into();
+        recipe.review(
+            "method",
+            "Внутри находится другой архив: распакуйте его и следуйте инструкции. Автоматическая установка вложенного пакета не подтверждена.",
+        );
     }
     if p.problem.is_some() && matches!(recipe.method, InstallMethod::Installer | InstallMethod::Portable) {
         recipe.review("files", p.problem.clone().unwrap_or_default());

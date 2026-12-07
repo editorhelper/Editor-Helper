@@ -93,4 +93,18 @@ export component Scroller inherits Rectangle {
         root.viewport-y = 0;
         root.target = 0;
     }
+
+    // показать полосу [top, bottom] содержимого целиком (выбор с клавиатуры)
+    public function reveal(top: length, bottom: length) {
+        if (top + root.viewport-y < 0) {
+            root.target = max(root.min-y, -top);
+        } else if (bottom + root.viewport-y > root.height) {
+            root.target = max(root.min-y, min(0, root.height - bottom));
+        } else {
+            return;
+        }
+        root.gliding = Theme.motion;
+        root.viewport-y = root.target;
+        root.scrolled();
+    }
 }

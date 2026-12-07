@@ -1,5 +1,5 @@
 //! Живой фон на видеокарте: тот же кадр, что рисует `background` (туманности, частицы,
-//! связи, вспышки), но фигурами OpenGL под интерфейсом Slint — в момент BeforeRendering,
+//! связи, следы), но фигурами OpenGL под интерфейсом Slint — в момент BeforeRendering,
 //! после очистки кадра и до отрисовки элементов.
 //!
 //! Зачем: процессорный путь каждый кадр рисовал растр размером с окно (5 МБ при
@@ -16,7 +16,7 @@ use std::ffi::{c_void, CStr};
 
 use glow::HasContext;
 
-use crate::background::{Frame, LINK_WIDTH, SPARKLE_WIDTH};
+use crate::background::{Frame, GLOW_ALPHA, GLOW_RADIUS, LINK_WIDTH};
 
 const SHAPES_VS: &str = r#"#version 100
 attribute vec2 a_pos;
@@ -32,28 +32,59 @@ void main() {
 }
 "#;
 
-// params: x — вид (0 круг, 1 отрезок), y — радиус или толщина (px), z — длина отрезка (px),
-// w — непрозрачность. Покрытие пикселя считается аналитически: края сглажены так же
-// мягко, как у tiny-skia, а суммарная яркость равна площади фигуры.
-const SHAPES_FS: &str = r#"#version 100
+// params: x — вид (0 круг, 1 отрезок, 2 след лапы), y — радиус, толщина или размер следа
+// (px), z — длина отрезка (px) или сила ореола следа, w — непрозрачность. Покрытие пикселя считается
+// аналитически: края сглажены так же мягко, как у tiny-skia, а суммарная яркость равна
+// площади фигуры. След — объединение эллипсов `eh_cover::PAW_PARTS` (приближённое
+// расстояние до края эллипса), локальные координаты уже в системе следа.
+fn shapes_fs() -> String {
+    let mut paw = String::new();
+    for (cx, cy, rx, ry, deg) in eh_cover::PAW_PARTS {
+        let a = deg.to_radians();
+        paw += &format!("    d = min(d, ell(p - vec2({cx:.4}, {cy:.4}), vec2({rx:.4}, {ry:.4}), {a:.5}));\n");
+    }
+    format!(
+        r#"#version 100
 precision highp float;
 varying vec2 v_local;
 varying vec4 v_params;
 uniform float u_fade;
-void main() {
-    float cov;
-    if (v_params.x < 0.5) {
-        cov = clamp(v_params.y - length(v_local) + 0.5, 0.0, 1.0);
-    } else {
+float ell(vec2 q, vec2 r, float a) {{
+    float c = cos(a);
+    float s = sin(a);
+    q = vec2(c * q.x + s * q.y, c * q.y - s * q.x);
+    float k0 = length(q / r);
+    float k1 = length(q / (r * r));
+    return k1 > 0.0 ? k0 * (k0 - 1.0) / k1 : -min(r.x, r.y);
+}}
+void main() {{
+    float alpha;
+    if (v_params.x < 0.5) {{
+        alpha = clamp(v_params.y - length(v_local) + 0.5, 0.0, 1.0) * v_params.w;
+    }} else if (v_params.x < 1.5) {{
         float w = v_params.y;
         float a = abs(v_local.y);
-        cov = w < 1.0 ? w * clamp(1.0 - a, 0.0, 1.0) : clamp(w * 0.5 + 0.5 - a, 0.0, 1.0);
+        float cov = w < 1.0 ? w * clamp(1.0 - a, 0.0, 1.0) : clamp(w * 0.5 + 0.5 - a, 0.0, 1.0);
         cov *= clamp(min(v_local.x, v_params.z - v_local.x) + 0.5, 0.0, 1.0);
-    }
-    float alpha = cov * v_params.w * u_fade;
+        alpha = cov * v_params.w;
+    }} else {{
+        vec2 p = v_local / v_params.y;
+        float d = 1.0;
+{paw}        float o = clamp(0.5 - d * v_params.y, 0.0, 1.0) * v_params.w;
+        // ореол под лапкой — как радиальный градиент процессорного пути
+        float g = length(p) / {glow_r:.4};
+        float halo = g < 0.45 ? mix(1.0, 0.35, g / 0.45) : mix(0.35, 0.0, clamp((g - 0.45) / 0.55, 0.0, 1.0));
+        halo *= v_params.z * {glow_a:.4} * v_params.w;
+        alpha = o + halo * (1.0 - o);
+    }}
+    alpha *= u_fade;
     gl_FragColor = vec4(alpha, alpha, alpha, alpha);
+}}
+"#,
+        glow_r = GLOW_RADIUS,
+        glow_a = GLOW_ALPHA,
+    )
 }
-"#;
 
 const NEBULA_VS: &str = r#"#version 100
 attribute vec2 a_pos;
@@ -123,7 +154,7 @@ impl GpuBackground {
         // SAFETY: загрузчик функций текущего контекста OpenGL окна; вызов на его потоке
         let gl = unsafe { glow::Context::from_loader_function_cstr(|name| get_proc_address(name)) };
         unsafe {
-            let shapes = program(&gl, SHAPES_VS, SHAPES_FS, &["a_pos", "a_local", "a_params"])?;
+            let shapes = program(&gl, SHAPES_VS, &shapes_fs(), &["a_pos", "a_local", "a_params"])?;
             let nebula = match program(&gl, NEBULA_VS, NEBULA_FS, &["a_pos"]) {
                 Ok(p) => p,
                 Err(e) => {
@@ -199,7 +230,7 @@ impl GpuBackground {
             gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 8, 0);
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
 
-            // Частицы, связи, вспышки
+            // Частицы, связи, следы
             self.vertices.clear();
             let map = |x: f32, y: f32| (area.x + x * sx, area.y + y * sy);
             for d in &frame.dots {
@@ -211,11 +242,9 @@ impl GpuBackground {
                 let (a, b) = (map(l.x1, l.y1), map(l.x2, l.y2));
                 push_segment(&mut self.vertices, a, b, LINK_WIDTH * s, l.opacity);
             }
-            for c in &frame.sparkles {
-                let (x, y) = map(c.x, c.y);
-                let len = c.len * s;
-                push_segment(&mut self.vertices, (x - len, y), (x + len, y), SPARKLE_WIDTH * s, c.opacity);
-                push_segment(&mut self.vertices, (x, y - len), (x, y + len), SPARKLE_WIDTH * s, c.opacity);
+            for p in &frame.paws {
+                let (x, y) = map(p.x, p.y);
+                push_paw(&mut self.vertices, x, y, p.size * s, p.angle, p.opacity, p.glow);
             }
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, as_bytes(&self.vertices), glow::STREAM_DRAW);
             gl.use_program(Some(self.shapes));
@@ -307,6 +336,23 @@ fn push_segment(v: &mut Vec<f32>, a: (f32, f32), b: (f32, f32), width: f32, alph
     let params = [1.0, width, len, alpha];
     let corner = |along: f32, across: f32| ((a.0 + ux * along + nx * across, a.1 + uy * along + ny * across), (along, across));
     let quad = [corner(-1.0, -half), corner(len + 1.0, -half), corner(-1.0, half), corner(len + 1.0, -half), corner(len + 1.0, half), corner(-1.0, half)];
+    for (pos, local) in quad {
+        push_vertex(v, pos, local, params);
+    }
+}
+
+/// След: квадрат вокруг центра, повёрнутый по курсу; локальные координаты — в px в
+/// системе следа (пальцы вверх).
+fn push_paw(v: &mut Vec<f32>, x: f32, y: f32, size: f32, angle: f32, alpha: f32, glow: f32) {
+    if alpha <= 0.0 || size <= 0.0 {
+        return;
+    }
+    // с ореолом квадрат шире: градиент доходит до GLOW_RADIUS
+    let e = size * if glow > 0.0 { GLOW_RADIUS } else { 0.85 } + 1.0;
+    let (sin, cos) = angle.sin_cos();
+    let params = [2.0, size, glow, alpha];
+    let corner = |lx: f32, ly: f32| ((x + lx * cos - ly * sin, y + lx * sin + ly * cos), (lx, ly));
+    let quad = [corner(-e, -e), corner(e, -e), corner(-e, e), corner(e, -e), corner(e, e), corner(-e, e)];
     for (pos, local) in quad {
         push_vertex(v, pos, local, params);
     }

@@ -93,6 +93,7 @@ pub fn rollback_release(order: &RollbackOrder, channel: &str) -> UpdateRelease {
         version: order.target_version.clone(),
         title: order.target_tag.clone(),
         notes: order.reason.clone(),
+        channel: channel.into(),
         installer_url: format!("/api/v1/updates/download?channel={channel}&tag={}", percent_encoding::utf8_percent_encode(&order.target_tag, TAG)),
         installer_name: order.installer_name.clone(),
         ..Default::default()

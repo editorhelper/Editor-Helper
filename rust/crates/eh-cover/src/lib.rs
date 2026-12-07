@@ -64,6 +64,33 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("deep-glow", include_bytes!("../icons/deep-glow.png")),
     ("shadow-studio", include_bytes!("../icons/shadow-studio.png")),
     ("x264vfw", include_bytes!("../icons/x264vfw.png")),
+    ("saber", include_bytes!("../icons/saber.png")),
+    ("color-vibrance", include_bytes!("../icons/color-vibrance.png")),
+    ("fxaa", include_bytes!("../icons/fxaa.png")),
+    ("continuum", include_bytes!("../icons/continuum.png")),
+    ("aftercodecs", include_bytes!("../icons/aftercodecs.png")),
+    ("autosway", include_bytes!("../icons/autosway.png")),
+    ("ballpoint", include_bytes!("../icons/ballpoint.png")),
+    ("bevelizer", include_bytes!("../icons/bevelizer.png")),
+    ("crossphere-bokeh", include_bytes!("../icons/crossphere-bokeh.png")),
+    ("crt-emulator", include_bytes!("../icons/crt-emulator.png")),
+    ("clearplus", include_bytes!("../icons/clearplus.png")),
+    ("filmconvert-nitrate", include_bytes!("../icons/filmconvert-nitrate.png")),
+    ("glitchify", include_bytes!("../icons/glitchify.png")),
+    ("heat-distortion", include_bytes!("../icons/heat-distortion.png")),
+    ("influx", include_bytes!("../icons/influx.png")),
+    ("jpeg-glitch", include_bytes!("../icons/jpeg-glitch.png")),
+    ("mocha-pro", include_bytes!("../icons/mocha-pro.png")),
+    ("newton", include_bytes!("../icons/newton.png")),
+    ("optical-flares", include_bytes!("../icons/optical-flares.png")),
+    ("omino-suite", include_bytes!("../icons/omino-suite.png")),
+    ("shooter-suite", include_bytes!("../icons/shooter-suite.png")),
+    ("pixdither", include_bytes!("../icons/pixdither.png")),
+    ("polytrace", include_bytes!("../icons/polytrace.png")),
+    ("signal", include_bytes!("../icons/signal.png")),
+    ("twitch", include_bytes!("../icons/twitch.png")),
+    ("twixtor", include_bytes!("../icons/twixtor.png")),
+    ("magic-bullet-looks", include_bytes!("../icons/magic-bullet-looks.png")),
 ];
 
 /// Происхождение иконки: `official` — знак правообладателя (источник указан), `designed` —
@@ -97,6 +124,33 @@ pub const ICON_ORIGINS: &[(&str, &str, &str)] = &[
     ("deep-glow", "designed", "значок Deep Glow недоступен: звезда света с ореолом"),
     ("shadow-studio", "designed", "значок Shadow Studio 3 недоступен: объект с длинной тенью и источник света"),
     ("x264vfw", "designed", "логотип x264 есть только мелким растром: кадр плёнки и поток"),
+    ("saber", "designed", "в установщике Saber только фото 128 px: световой клинок с ореолом"),
+    ("color-vibrance", "designed", "у VC Color Vibrance значка нет: три цветовых круга"),
+    ("fxaa", "designed", "у FXAA (Plugin Everything) значка нет: круг из пикселей и гладкой половины"),
+    ("continuum", "official", "Ресурсы Continuum_2024_Adobe_17_0_2_Windows.exe, прочитаны без запуска"),
+    ("aftercodecs", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/aftercodecs.svg"),
+    ("autosway", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/autosway.svg"),
+    ("ballpoint", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/ballpoint.svg"),
+    ("bevelizer", "official", "https://aescripts.com/media/author/author_media/dragoy/products/Bevelizer/bevelizer-logo-w-1.png"),
+    ("crossphere-bokeh", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/crossphere-bokeh.svg"),
+    ("crt-emulator", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/crt-emulator.svg"),
+    ("clearplus", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/clearplus.svg"),
+    ("filmconvert-nitrate", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/filmconvert-nitrate.svg"),
+    ("glitchify", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/glitchify.svg"),
+    ("heat-distortion", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/heat-distortion.svg"),
+    ("influx", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/influx.svg"),
+    ("jpeg-glitch", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/jpeg-glitch.svg"),
+    ("mocha-pro", "official", "Ресурсы Boris FX Mocha Pro 2024 Adobe v11.0 CE.exe, прочитаны без запуска"),
+    ("newton", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/newton.svg"),
+    ("optical-flares", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/optical-flares.svg"),
+    ("omino-suite", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/omino-suite.svg"),
+    ("shooter-suite", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/shooter-suite.svg"),
+    ("pixdither", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/pixdither.svg"),
+    ("polytrace", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/polytrace.svg"),
+    ("signal", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/signal.svg"),
+    ("twitch", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/twitch.svg"),
+    ("twixtor", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/twixtor.svg"),
+    ("magic-bullet-looks", "designed", "Editor Helper: векторный символ по назначению инструмента; icons-src/magic-bullet-looks.svg"),
 ];
 
 pub fn icon_origin(key: &str) -> Option<(&'static str, &'static str)> {
@@ -110,6 +164,48 @@ pub fn icon(key: &str) -> Option<&'static [u8]> {
 /// Известные программы: (что искать в названии, иконка, марка, название на обложке).
 /// Порядок важен: более длинные названия раньше («video enhance ai» до «video ai»).
 const KNOWN: &[(&str, Option<&str>, Option<&str>, &str)] = &[
+    ("=boris fx continuum", Some("continuum"), Some("Boris FX"), "Continuum"),
+    ("=bcc countiniuum", Some("continuum"), Some("Boris FX"), "Continuum"),
+    ("=bcc continuum", Some("continuum"), Some("Boris FX"), "Continuum"),
+    ("=continuum", Some("continuum"), Some("Boris FX"), "Continuum"),
+    ("=aftercodecs", Some("aftercodecs"), Some("Autokroma"), "AfterCodecs"),
+    ("=autosway", Some("autosway"), Some("ada scripts"), "AutoSway"),
+    ("=ballpoint", Some("ballpoint"), Some("Pixel Sorter Studio"), "Ballpoint"),
+    ("=bevelizer", Some("bevelizer"), Some("Dragoy"), "Bevelizer"),
+    ("=crossphere bokeh", Some("crossphere-bokeh"), Some("CROSSPHERE"), "Crossphere Bokeh"),
+    ("=bokeh", Some("crossphere-bokeh"), Some("CROSSPHERE"), "Crossphere Bokeh"),
+    ("=crt emulator", Some("crt-emulator"), Some("EZCO"), "CRT Emulator"),
+    ("=ezco-crt-emulator", Some("crt-emulator"), Some("EZCO"), "CRT Emulator"),
+    ("=crtemulator", Some("crt-emulator"), Some("EZCO"), "CRT Emulator"),
+    ("=clearplus", Some("clearplus"), Some("vimager"), "ClearPlus"),
+    ("=filmconvert nitrate", Some("filmconvert-nitrate"), Some("FilmConvert"), "FilmConvert Nitrate"),
+    ("=film convert nitrate", Some("filmconvert-nitrate"), Some("FilmConvert"), "FilmConvert Nitrate"),
+    ("=glitchify", Some("glitchify"), Some("Cinema Spice"), "Glitchify"),
+    ("=heat distortion", Some("heat-distortion"), Some("Video Copilot"), "Heat Distortion"),
+    ("=heatdistortion", Some("heat-distortion"), Some("Video Copilot"), "Heat Distortion"),
+    ("=influx", Some("influx"), Some("Autokroma"), "Influx"),
+    ("=jpeg glitch", Some("jpeg-glitch"), Some("Zaebects"), "JPEG Glitch"),
+    ("=mocha pro", Some("mocha-pro"), Some("Boris FX"), "Mocha Pro"),
+    ("=borisfx mocha pro", Some("mocha-pro"), Some("Boris FX"), "Mocha Pro"),
+    ("=boris fx mocha pro", Some("mocha-pro"), Some("Boris FX"), "Mocha Pro"),
+    ("=newton", Some("newton"), Some("Motion Boutique"), "Newton"),
+    ("=newton 4", Some("newton"), Some("Motion Boutique"), "Newton"),
+    ("=optical flares", Some("optical-flares"), Some("Video Copilot"), "Optical Flares"),
+    ("=opticalflares", Some("optical-flares"), Some("Video Copilot"), "Optical Flares"),
+    ("=omino suite", Some("omino-suite"), Some("Omino"), "Omino Suite"),
+    ("=omino", Some("omino-suite"), Some("Omino"), "Omino Suite"),
+    ("=red giant shooter suite", Some("shooter-suite"), Some("Red Giant"), "Red Giant Shooter Suite"),
+    ("=red giant shooter", Some("shooter-suite"), Some("Red Giant"), "Red Giant Shooter Suite"),
+    ("=shooter suite", Some("shooter-suite"), Some("Red Giant"), "Red Giant Shooter Suite"),
+    ("=pixdither", Some("pixdither"), Some("Wunkolo"), "PixDither"),
+    ("=polytrace", Some("polytrace"), Some("Cinema Spice"), "Polytrace"),
+    ("=signal", Some("signal"), Some("Zaebects"), "Signal"),
+    ("=twitch", Some("twitch"), Some("Video Copilot"), "Twitch"),
+    ("=twixtor", Some("twixtor"), Some("RE:Vision Effects"), "Twixtor"),
+    ("=revision fx twixtor pro", Some("twixtor"), Some("RE:Vision Effects"), "Twixtor"),
+    ("=re:vision twixtor", Some("twixtor"), Some("RE:Vision Effects"), "Twixtor"),
+    ("=magic bullet looks", Some("magic-bullet-looks"), Some("Red Giant"), "Magic Bullet Looks"),
+    ("=magic bullet looks 2024", Some("magic-bullet-looks"), Some("Red Giant"), "Magic Bullet Looks"),
     ("after effects", Some("after-effects"), Some("Adobe"), "After Effects"),
     ("photoshop", Some("photoshop"), Some("Adobe"), "Photoshop"),
     ("premiere pro", Some("premiere-pro"), Some("Adobe"), "Premiere Pro"),
@@ -143,6 +239,10 @@ const KNOWN: &[(&str, Option<&str>, Option<&str>, &str)] = &[
     ("unmult", Some("unmult"), None, "Unmult"),
     ("uwu2x", Some("uwu2x"), None, "uwu2x"),
     ("x264vfw", Some("x264vfw"), None, "x264vfw"),
+    ("color vibrance", Some("color-vibrance"), Some("Video Copilot"), "Color Vibrance"),
+    ("fxaa", Some("fxaa"), Some("Plugin Everything"), "FXAA"),
+    // «Saber» — только название целиком: иначе совпадёт с чужими словами
+    ("=saber", Some("saber"), Some("Video Copilot"), "Saber"),
     // «Flow» — только название целиком: слово встречается в других (Flowframes)
     ("=flow", Some("flow"), None, "Flow"),
 ];
@@ -568,17 +668,41 @@ pub struct Layer {
     pub y: i32,
 }
 
-/// Искра-крестик: центр и размах луча в координатах 1280×720.
+/// След лапы: центр, размер (пикселей кадра 1280×720 на единицу `PAW_PARTS`) и курс в
+/// градусах по часовой (0 — пальцы вверх).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sparkle {
+pub struct Paw {
     pub x: f32,
     pub y: f32,
     pub size: f32,
+    pub angle: f32,
 }
 
-/// Сторона квадрата картинки искры (в координатах 1280×720) для луча `SPARKLE_SIZE`.
-pub const SPARKLE_BOX: f32 = 44.0;
-pub const SPARKLE_SIZE: f32 = 12.0;
+/// Сторона квадрата картинки следа (в координатах 1280×720) при размере `PAW_SIZE`.
+pub const PAW_BOX: f32 = 44.0;
+pub const PAW_SIZE: f32 = 16.0;
+
+/// След лапы из эллипсов (cx, cy, rx, ry, поворот°) в единицах размера, центр — (0, 0),
+/// пальцы вверх. Подушечка — два эллипса, пальцы — четыре; всё вместе в круге радиусом 0.8.
+/// Ту же фигуру рисуют обложки, фон окна и шейдер фона.
+pub const PAW_PARTS: [(f32, f32, f32, f32, f32); 6] = [
+    (0.0, 0.42, 0.44, 0.30, 0.0),
+    (0.0, 0.25, 0.28, 0.24, 0.0),
+    (-0.20, -0.36, 0.15, 0.205, -8.0),
+    (0.20, -0.36, 0.15, 0.205, 8.0),
+    (-0.52, -0.08, 0.13, 0.18, -32.0),
+    (0.52, -0.08, 0.13, 0.18, 32.0),
+];
+
+/// Контур следа (объединение эллипсов, заливать Winding) с переводом `t` из единиц следа.
+pub fn paw_path(t: Transform) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    for (cx, cy, rx, ry, deg) in PAW_PARTS {
+        let oval = PathBuilder::from_oval(Rect::from_xywh(-rx, -ry, rx * 2.0, ry * 2.0)?)?;
+        pb.push_path(&oval.transform(Transform::from_translate(cx, cy).pre_rotate(deg))?);
+    }
+    pb.finish()?.transform(t)
+}
 
 /// Все слои обложки, снизу вверх. Нет иконки — нет плиток, разделителя и иконки.
 pub struct CoverLayers {
@@ -591,10 +715,10 @@ pub struct CoverLayers {
     pub far: Option<Layer>,
     /// Световые ленты: правая верхняя, левая нижняя, правая нижняя
     pub ribbons: Vec<Layer>,
-    pub stars: Option<Layer>,
-    /// Картинка одной искры (луч `SPARKLE_SIZE`, квадрат `SPARKLE_BOX`)
-    pub sparkle: Pixmap,
-    pub sparkles: Vec<Sparkle>,
+    pub paw_field: Option<Layer>,
+    /// Картинка одного следа (размер `PAW_SIZE`, квадрат `PAW_BOX`, пальцы вверх)
+    pub paw: Pixmap,
+    pub paws: Vec<Paw>,
     pub tile_back: Option<Layer>,
     pub halo: Option<Layer>,
     pub tile: Option<Layer>,
@@ -856,51 +980,56 @@ fn far_layer(c: &Canvas) -> Pixmap {
     with_glow(l, c.r(3.0), 0.6)
 }
 
-fn stars_layer(c: &Canvas, rng: &mut Rng) -> Pixmap {
+fn paw_field_layer(c: &Canvas, rng: &mut Rng) -> Pixmap {
     let (w, h) = (WIDTH as f32, HEIGHT as f32);
     let mut l = c.layer();
     let mut dot = Paint { anti_alias: true, ..Default::default() };
-    // Звёзды и за краями кадра: при дрейфе поле не кончается у края
-    for _ in 0..130 {
+    // редкие матовые следы вне текста и логотипа
+    for _ in 0..18 {
         let (x, y) = (rng.range(-PAD, w + PAD), rng.range(-PAD, h + PAD));
-        // Над названием звёзд меньше: текст читается в маленькой карточке
-        if (540.0..1240.0).contains(&x) && (230.0..520.0).contains(&y) && rng.next() < 0.75 {
+        if (120.0..1240.0).contains(&x) && (210.0..540.0).contains(&y) {
             continue;
         }
-        let r = rng.range(0.6, 1.6);
-        dot.set_color(white(rng.range(0.15, 0.75)));
-        if let Some(path) = PathBuilder::from_circle(x, y, r) {
+        let r = rng.range(7.0, 12.0);
+        dot.set_color(white(rng.range(0.08, 0.18)));
+        if let Some(path) = paw_path(Transform::from_translate(x, y).pre_rotate(rng.range(-45.0, 70.0)).pre_scale(r, r)) {
             l.fill_path(&path, &dot, FillRule::Winding, c.t(), None);
         }
     }
     with_glow(l, c.r(2.0), 0.6)
 }
 
-/// Картинка одной искры: тонкий крест со свечением и ярким центром.
-fn sparkle_image(s: f32) -> Pixmap {
-    let px = (SPARKLE_BOX * s).round().max(8.0) as u32;
-    let k = px as f32 / SPARKLE_BOX;
+/// Картинка одного следа: матовый светлый отпечаток, к краям темнее, с мягким свечением.
+fn paw_image(s: f32) -> Pixmap {
+    let px = (PAW_BOX * s).round().max(8.0) as u32;
+    let k = px as f32 / PAW_BOX;
     let mut l = Pixmap::new(px, px).unwrap();
-    let c = SPARKLE_BOX / 2.0;
+    let c = PAW_BOX / 2.0;
     let t = Transform::from_scale(k, k);
-    let mut pb = PathBuilder::new();
-    pb.move_to(c - SPARKLE_SIZE, c);
-    pb.line_to(c + SPARKLE_SIZE, c);
-    pb.move_to(c, c - SPARKLE_SIZE);
-    pb.line_to(c, c + SPARKLE_SIZE);
-    let mut sp = Paint { anti_alias: true, ..Default::default() };
-    sp.shader = RadialGradient::new(
-        Point::from_xy(c, c),
-        Point::from_xy(c, c),
-        SPARKLE_SIZE,
-        vec![GradientStop::new(0.0, white(1.0)), GradientStop::new(1.0, white(0.25))],
+    let mut paint = Paint { anti_alias: true, ..Default::default() };
+    paint.shader = RadialGradient::new(
+        Point::from_xy(c, c + 0.2 * PAW_SIZE),
+        Point::from_xy(c, c + 0.2 * PAW_SIZE),
+        PAW_SIZE,
+        vec![GradientStop::new(0.0, white(0.82)), GradientStop::new(1.0, white(0.42))],
         SpreadMode::Pad,
         Transform::identity(),
     )
     .unwrap();
-    l.stroke_path(&pb.finish().unwrap(), &sp, &Stroke { width: 1.2, ..Default::default() }, t, None);
-    soft_spot(&mut l, t, (c, c), 5.0, 0.7);
-    with_glow(l, (2.5 * k).round().max(1.0) as usize, 0.9)
+    if let Some(path) = paw_path(Transform::from_translate(c, c).pre_scale(PAW_SIZE, PAW_SIZE)) {
+        l.fill_path(&path, &paint, FillRule::Winding, t, None);
+    }
+    with_glow(l, (3.0 * k).round().max(1.0) as usize, 0.6)
+}
+
+/// Короткая тропинка следов: шаги по очереди слева и справа от линии курса.
+fn trail(start: P, heading: f32, steps: usize, stride: f32, size: f32) -> impl Iterator<Item = Paw> {
+    let a = heading.to_radians();
+    let (dir, side) = ((a.sin(), -a.cos()), (a.cos(), a.sin()));
+    (0..steps).map(move |i| {
+        let (along, off) = (i as f32 * stride, if i % 2 == 0 { 0.32 } else { -0.32 } * stride);
+        Paw { x: start.0 + dir.0 * along + side.0 * off, y: start.1 + dir.1 * along + side.1 * off, size, angle: heading }
+    })
 }
 
 /// Все слои обложки в масштабе `scale` (1.0 — кадр 1280×720).
@@ -920,14 +1049,11 @@ pub fn render_layers(spec: &CoverSpec, scale: f32) -> CoverLayers {
             c.crop(with_glow(l, c.r(7.0), 1.5))
         })
         .collect();
-    let stars = c.crop(stars_layer(&c, &mut rng));
-    let sparkles = vec![
-        Sparkle { x: 98.0, y: 76.0, size: 11.0 },
-        Sparkle { x: 1132.0, y: 262.0, size: 10.0 },
-        Sparkle { x: 582.0, y: 614.0, size: 9.0 },
-        Sparkle { x: 1124.0, y: 638.0, size: 6.0 },
-        Sparkle { x: rng.range(860.0, 1000.0), y: rng.range(80.0, 130.0), size: 6.0 },
-    ];
+    let paw_field = c.crop(paw_field_layer(&c, &mut rng));
+    // Тропинка внизу под названием и два отдельных следа по углам
+    let mut paws: Vec<Paw> = trail((536.0, 670.0), 64.0, 3, 58.0, 18.0).collect();
+    paws.push(Paw { x: 106.0, y: 88.0, size: 21.0, angle: 35.0 });
+    paws.push(Paw { x: rng.range(830.0, 920.0), y: rng.range(134.0, 166.0), size: 16.0, angle: 72.0 });
 
     // Плитки и настоящая иконка — только если иконка есть
     let glyph = spec.icon.as_deref().and_then(|png| glyph_layer(&c, png)).and_then(|p| c.crop(p));
@@ -990,9 +1116,9 @@ pub fn render_layers(spec: &CoverSpec, scale: f32) -> CoverLayers {
         glow,
         far,
         ribbons,
-        stars,
-        sparkle: sparkle_image(scale * 2.0),
-        sparkles,
+        paw_field,
+        paw: paw_image(scale * 2.0),
+        paws,
         tile_back,
         halo,
         tile,
@@ -1006,11 +1132,11 @@ pub fn render_layers(spec: &CoverSpec, scale: f32) -> CoverLayers {
 }
 
 impl CoverLayers {
-    /// Слои снизу вверх (искры рисуются после звёзд отдельно).
-    pub fn below_sparkles(&self) -> impl Iterator<Item = &Layer> {
-        self.glow.iter().chain(self.far.iter()).chain(self.ribbons.iter()).chain(self.stars.iter())
+    /// Слои снизу вверх; крупные следы рисуются после фоновых лапок.
+    pub fn below_paws(&self) -> impl Iterator<Item = &Layer> {
+        self.glow.iter().chain(self.far.iter()).chain(self.ribbons.iter()).chain(self.paw_field.iter())
     }
-    pub fn above_sparkles(&self) -> impl Iterator<Item = &Layer> {
+    pub fn above_paws(&self) -> impl Iterator<Item = &Layer> {
         self.tile_back
             .iter()
             .chain(self.halo.iter())
@@ -1027,17 +1153,18 @@ impl CoverLayers {
         let mut img = Pixmap::new(self.width, self.height).unwrap();
         img.fill(Color::from_rgba8(BASE, BASE, BASE, 255));
         let normal = PixmapPaint::default();
-        for l in self.below_sparkles() {
+        for l in self.below_paws() {
             img.draw_pixmap(l.x, l.y, l.pixmap.as_ref(), &normal, Transform::identity(), None);
         }
         let smooth = PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
-        for sp in &self.sparkles {
-            let side = SPARKLE_BOX * sp.size / SPARKLE_SIZE * self.scale;
-            let k = side / self.sparkle.width() as f32;
-            let t = Transform::from_row(k, 0.0, 0.0, k, sp.x * self.scale - side / 2.0, sp.y * self.scale - side / 2.0);
-            img.draw_pixmap(0, 0, self.sparkle.as_ref(), &smooth, t, None);
+        for p in &self.paws {
+            let side = PAW_BOX * p.size / PAW_SIZE * self.scale;
+            let k = side / self.paw.width() as f32;
+            let half = self.paw.width() as f32 / 2.0;
+            let t = Transform::from_translate(p.x * self.scale, p.y * self.scale).pre_rotate(p.angle).pre_scale(k, k).pre_translate(-half, -half);
+            img.draw_pixmap(0, 0, self.paw.as_ref(), &smooth, t, None);
         }
-        for l in self.above_sparkles() {
+        for l in self.above_paws() {
             img.draw_pixmap(l.x, l.y, l.pixmap.as_ref(), &normal, Transform::identity(), None);
         }
         img

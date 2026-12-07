@@ -61,6 +61,9 @@ type ConfirmHandler = Box<dyn FnOnce(&Rc<App>, &str)>;
 /// Что делать при выборе пункта всплывающего меню.
 type MenuHandler = Box<dyn Fn(&Rc<App>, &str)>;
 
+/// Недавние ответы проверки установки: (номер состояния системы, когда, ответ)
+type Memo<T> = RefCell<HashMap<String, (u64, Instant, T)>>;
+
 pub struct App {
     pub console: logs::ConsoleState,
     pub ui: slint::Weak<MainWindow>,
@@ -75,6 +78,14 @@ pub struct App {
     pub resources: RefCell<Option<Arc<Vec<Resource>>>>,
     pub page: Cell<Page>,
     pub content_version: Cell<u64>,
+    /// Растёт при смене учётной записи: каталог прежней записи в память не попадает
+    pub account_epoch: Cell<u64>,
+    /// Установка, которую пользователь поставил в очередь за редактором: (версия, за кем)
+    pub queue_after: RefCell<Option<(String, Vec<String>)>>,
+    /// Очередь прошлого запуска уже продолжена (делается один раз, после входа)
+    pub queue_restored: Cell<bool>,
+    pub installed_memo: Memo<bool>,
+    pub other_memo: Memo<Option<String>>,
     pub page_serial: Cell<i32>,
     pub sections: RefCell<Vec<SectionSrc>>,
     pub row_models: RefCell<Vec<Rc<VecModel<crate::CardData>>>>,
@@ -91,16 +102,20 @@ pub struct App {
     /// Сцены обложек по программам (None — не удалась) и те, что рисуются сейчас
     pub cover_art: RefCell<HashMap<String, Option<crate::CoverArt>>>,
     art_lru: RefCell<std::collections::VecDeque<String>>,
-    pub art_pending: RefCell<HashSet<String>>,
+    /// сцены, которые рисуются сейчас; true — среди задач есть срочная (наведение)
+    pub art_pending: RefCell<HashMap<String, bool>>,
     /// Уведомления: одна модель на всё время — новое добавляется строкой, уходящее
     /// помечается, поэтому показанные уведомления не пересоздаются и не мигают.
     toasts: Rc<VecModel<Toast>>,
     toast_id: Cell<i32>,
+    /// О технических работах уже сказали всплывающим сообщением в этом запуске.
+    pub maintenance_noted: Cell<bool>,
     confirm: RefCell<Option<ConfirmHandler>>,
     menu: RefCell<Option<MenuHandler>>,
     pub search_timer: slint::Timer,
-    pub installed: RefCell<installed::InstalledState>,
+    pub installed: RefCell<installed::InstalledFilter>,
     pub detail: RefCell<Option<detail::DetailState>>,
+    pub detail_models: detail::DetailModels,
     pub auth: RefCell<account::AuthState>,
     pub update: RefCell<settings::UpdateCtl>,
     pub admin_state: RefCell<admin::AdminState>,
@@ -178,6 +193,11 @@ impl App {
             resources: RefCell::new(None),
             page: Cell::new(Page::Home),
             content_version: Cell::new(0),
+            account_epoch: Cell::new(0),
+            queue_after: RefCell::default(),
+            queue_restored: Cell::new(false),
+            installed_memo: RefCell::default(),
+            other_memo: RefCell::default(),
             page_serial: Cell::new(0),
             sections: RefCell::new(vec![]),
             row_models: RefCell::new(vec![]),
@@ -191,14 +211,16 @@ impl App {
             covers_restyled: RefCell::new(HashSet::new()),
             cover_art: RefCell::new(HashMap::new()),
             art_lru: RefCell::default(),
-            art_pending: RefCell::new(HashSet::new()),
+            art_pending: RefCell::new(HashMap::new()),
             toasts: Rc::new(VecModel::default()),
             toast_id: Cell::new(0),
+            maintenance_noted: Cell::new(false),
             confirm: RefCell::new(None),
             menu: RefCell::new(None),
             search_timer: slint::Timer::default(),
             installed: RefCell::default(),
             detail: RefCell::new(None),
+            detail_models: Default::default(),
             auth: RefCell::new(account::AuthState::default()),
             update: RefCell::new(settings::UpdateCtl::default()),
             admin_state: RefCell::new(admin::AdminState::default()),
@@ -237,7 +259,15 @@ impl App {
         if let Some(s) = app.session.borrow().clone() {
             app.rt.spawn(async move {
                 let user = s.restore().await;
-                post(move |app| app.on_account_changed(user, false));
+                // смена аккаунта сбрасывает страницу (и отбрасывает её запросы) — её надо
+                // загрузить заново, иначе главная навсегда оставалась в «Загрузке каталога»
+                post(move |app| {
+                    let signed_in = user.is_some();
+                    app.on_account_changed(user, true);
+                    if signed_in {
+                        app.resume_queue();
+                    }
+                });
             });
         }
         if let Some(w) = warning {
@@ -290,12 +320,46 @@ impl App {
         if let Some(root) = std::env::var_os("EH_FAKE_PROGRAM_FILES").map(std::path::PathBuf::from) {
             ctx.system = Arc::new(FakeProgramFiles { real: ctx.system.clone(), root });
         }
+        // сброс кэша реестра — запомненные ответы проверки установки тоже устарели
+        let reset = ctx.invalidate.clone();
+        ctx.invalidate = Arc::new(move || {
+            cards::DETECT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            reset()
+        });
         let manager = InstallManager::new(ctx, eh_client::paths::updates_root(), rt.clone());
         manager.subscribe(Arc::new(|event, snap: &JobSnapshot| {
             let snap = snap.clone();
             post(move |app| app.on_job(event, snap));
         }));
         manager
+    }
+
+    /// Очередь установок, прерванная закрытием приложения, продолжается сама.
+    fn resume_queue(self: &Rc<Self>) {
+        if self.queue_restored.replace(true) || self.installs.saved_count() == 0 {
+            return;
+        }
+        let installs = self.installs.clone();
+        self.rt.spawn_blocking(move || {
+            let resumed = installs.restore();
+            if resumed.is_empty() {
+                return;
+            }
+            post(move |app| {
+                let names = resumed.iter().take(3).map(|j| format!("«{}»", j.title)).collect::<Vec<_>>().join(", ");
+                let ru = crate::strings::is_russian();
+                let more = if resumed.len() <= 3 {
+                    ""
+                } else if ru {
+                    " и другие"
+                } else {
+                    " and others"
+                };
+                app.toast(&format!("{} {names}{more}", if ru { "Продолжаю установку:" } else { "Resuming installation:" }), false);
+                app.refresh_card_labels();
+                app.render_detail();
+            });
+        });
     }
 
     fn sweep_installers(&self) {
@@ -312,6 +376,13 @@ impl App {
             APP.with(|app| {
                 if let Some(app) = app.borrow().as_ref() {
                     app.prepare_art(id.as_str());
+                }
+            });
+        });
+        ui.global::<crate::CoverRequests>().on_prewarm(|id| {
+            APP.with(|app| {
+                if let Some(app) = app.borrow().as_ref() {
+                    app.prewarm_art(id.as_str());
                 }
             });
         });
@@ -359,7 +430,8 @@ impl App {
             app.catalog.borrow().clear_cache();
             app.load_page(app.page.get());
         });
-        on!(on_empty_action, |app| app.load_page(Page::Scripts));
+        on!(on_empty_action, |app| app.empty_action());
+        on!(on_catalog_installed_toggled, |app, on| app.set_installed_only(on));
         on!(on_resume_last, |app| app.resume_last());
         on!(on_open_home_update, |app, id| app.open_home_update(&id));
 
@@ -405,11 +477,7 @@ impl App {
         on!(on_detail_version, |app, id| app.detail_version(&id));
         on!(on_detail_delete_files, |app| app.detail_delete_files());
         on!(on_detail_uninstall, |app| app.detail_uninstall());
-        on!(on_installed_search, |app, q| app.installed_search(q.to_string()));
-        on!(on_card_quick, |app, id, action, x, y| app.card_quick(&id, &action, x, y));
-        on!(on_installed_refresh, |app| app.refresh_installed());
-        on!(on_installed_reinstall, |app, id| app.installed_action(&id, false));
-        on!(on_installed_uninstall, |app, id| app.installed_action(&id, true));
+        on!(on_card_quick, |app, id, action, x, top, below| app.card_quick(&id, &action, x, top, below));
         on!(on_detail_open_folder, |app| app.detail_open_folder());
         on!(on_detail_copy, |app, text| {
             crate::platform::copy_text(&text, app.hwnd.get());
@@ -460,7 +528,21 @@ impl App {
         let ui = self.ui();
         if let Some(hwnd) = window::hwnd_of(ui.window()) {
             self.hwnd.set(hwnd);
+            self.log_geometry("before frame change");
             let installed = window::install(hwnd);
+            // разворот только после показа: при создании Slint сбрасывает его своим размером
+            if std::env::var_os("EH_WINDOW_MAXIMIZED").is_some_and(|v| v == "1") {
+                ui.window().set_maximized(true);
+            }
+            self.sync_hit_test();
+            self.log_geometry("after frame change");
+            // поздняя проверка: размер интерфейса не отстал от окна
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::from_secs(1), move || {
+                if let Some(app) = weak.upgrade() {
+                    app.log_geometry("1 s after start");
+                }
+            });
             // Внутри системного цикла перемещения окна таймеры и анимации продвигаются вручную
             // (EH_NO_MODAL_TICK — выключить, для сравнительных замеров)
             if std::env::var_os("EH_NO_MODAL_TICK").is_none() {
@@ -485,28 +567,43 @@ impl App {
             });
         }
         self.register_notifications();
-        // Облегчённый режим: программный рендерер сразу, иначе — по замерам отрисовки
-        let software = std::env::var("EH_RENDERER").is_ok_and(|r| r.eq_ignore_ascii_case("software"));
-        if software {
+        // облегчённый вид только с EH_RENDERER=software
+        if std::env::var("EH_RENDERER").is_ok_and(|r| r.eq_ignore_ascii_case("software")) {
             self.ui().global::<Theme>().set_lite(true);
         }
         let weak = Rc::downgrade(self);
-        crate::perf::install(
-            self.ui().window(),
-            move |on| {
-                post(move |app| {
-                    #[cfg(feature = "ui-script")]
-                    crate::uiscript::trace(if on { "облегчённый режим: кадры анимаций рисуются дольше 14 мс" } else { "полные эффекты: кадры снова быстрые" });
-                    app.ui().global::<Theme>().set_lite(on || software);
-                });
-            },
-            move |state, api| {
-                if let Some(app) = weak.upgrade() {
-                    app.on_render(state, api);
-                }
-            },
-        );
+        crate::perf::install(self.ui().window(), move |state, api| {
+            if let Some(app) = weak.upgrade() {
+                app.on_render(state, api);
+            }
+        });
         self.start_background();
+    }
+
+    /// Размеры окна у Windows и у интерфейса: расхождение — интерфейс рисуется и ловит
+    /// клики не там, где окно.
+    pub(crate) fn log_geometry(&self, when: &str) {
+        let ui = self.ui();
+        let size = ui.window().size();
+        let scale = ui.window().scale_factor();
+        let text = match window::geometry(self.hwnd.get()) {
+            Some((outer, client, dpi, zoomed)) => {
+                let mismatch = client != (size.width as i32, size.height as i32);
+                format!(
+                    "{when}: window {}x{}{}, client {}x{}, ui {}x{} scale {scale:.2}, dpi {dpi}{}",
+                    outer.0,
+                    outer.1,
+                    if zoomed { " maximized" } else { "" },
+                    client.0,
+                    client.1,
+                    size.width,
+                    size.height,
+                    if mismatch { " — MISMATCH" } else { "" }
+                )
+            }
+            None => format!("{when}: ui {}x{} scale {scale:.2}", size.width, size.height),
+        };
+        eh_shared::diagnostics::info("window.geometry", &text);
     }
 
     // ------------------------------------------------------------------ фон и эффекты
@@ -562,6 +659,15 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Метрики для hit-test безрамочного окна (физические пиксели).
+    fn sync_hit_test(&self) {
+        use std::sync::atomic::Ordering;
+        let ui = self.ui();
+        let scale = ui.window().scale_factor();
+        window::TOPBAR_PX.store((ui.get_topbar_height() * scale) as i32, Ordering::Relaxed);
+        window::CAPTION_AREA_PX.store((ui.get_caption_area_width() * scale) as i32, Ordering::Relaxed);
     }
 
     fn gpu_background_active(&self) -> bool {
@@ -644,22 +750,14 @@ impl App {
             None
         };
         if let Some(ms) = clock {
-            // Живые обложки: ~60 кадров/с независимо от частоты фона (кадр обложки стоит
-            // около 2.5 мс). Пока ни одна обложка не ожила, на них никто не подписан —
-            // значение меняется без перерисовок.
+            // спокойная жизнь обложки; наведение идёт по кадрам окна
             let theme = ui.global::<Theme>();
-            if ms - theme.get_cover_clock() >= 15 {
-                theme.set_cover_clock(ms);
-            }
-            // Спокойная жизнь обложки на странице программы
             if ms - theme.get_ambient_clock() >= ambient_step_ms() {
                 theme.set_ambient_clock(ms);
             }
         }
-        // Метрики для hit-test безрамочного окна
+        self.sync_hit_test();
         let scale = ui.window().scale_factor();
-        window::TOPBAR_PX.store((ui.get_topbar_height() * scale) as i32, Ordering::Relaxed);
-        window::CAPTION_AREA_PX.store((ui.get_caption_area_width() * scale) as i32, Ordering::Relaxed);
         let max = window::MAXIMIZED.load(Ordering::Relaxed);
         if ui.get_win_maximized() != max {
             ui.set_win_maximized(max);
@@ -830,12 +928,23 @@ impl App {
     pub(crate) fn confirm_answer(self: &Rc<Self>, answer: &str) {
         self.ui().set_confirm_open(false);
         self.pending_launch.borrow_mut().take();
-        if let Some(handler) = self.confirm.borrow_mut().take() {
+        // обработчик забирается отдельной строкой: временное заимствование в `if let` живёт
+        // до конца блока, а обработчик может открыть следующий вопрос (ask_with_icon снова
+        // берёт confirm) — так «Удалить вручную…» закрывало приложение паникой
+        let handler = self.confirm.borrow_mut().take();
+        if let Some(handler) = handler {
             handler(self, answer);
         }
     }
 
     pub fn show_menu(&self, header: &str, subheader: &str, items: Vec<MenuItem>, x: f32, y: f32, handler: impl Fn(&Rc<App>, &str) + 'static) {
+        self.show_menu_at(header, subheader, items, x, y, y, handler);
+    }
+
+    /// Меню у кнопки: `top` — её верх, `below` — где начинается меню под ней. Не хватает
+    /// места внизу — окно откроет меню над кнопкой.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_menu_at(&self, header: &str, subheader: &str, items: Vec<MenuItem>, x: f32, top: f32, below: f32, handler: impl Fn(&Rc<App>, &str) + 'static) {
         let ui = self.ui();
         ui.set_menu_header(header.into());
         ui.set_menu_subheader(subheader.into());
@@ -843,7 +952,8 @@ impl App {
         ui.set_menu_telegram_id(SharedString::new());
         ui.set_menu_items(ModelRc::new(VecModel::from(items)));
         ui.set_menu_x(x);
-        ui.set_menu_y(y);
+        ui.set_menu_y(below);
+        ui.set_menu_anchor_top(top);
         *self.menu.borrow_mut() = Some(Box::new(handler));
         ui.set_menu_open(true);
     }
@@ -870,7 +980,7 @@ impl App {
     pub fn open_contact(self: &Rc<Self>, kind: &str) {
         let url = if kind == "support" { eh_shared::links::SUPPORT_URL.to_string() } else { self.settings.borrow().telegram_channel_url.clone() };
         if !eh_shared::links::is_telegram_url(&url) {
-            self.toast("Ссылка Telegram-канала не настроена: TelegramChannelUrl в настройках", true);
+            self.toast(&crate::strings::t("Ссылка на Telegram-канал не настроена.", "The Telegram channel link is not set up."), true);
             return;
         }
         #[cfg(feature = "ui-script")]
@@ -886,7 +996,7 @@ impl App {
         self.rt.spawn_blocking(move || {
             if !eh_client::platform::process::shell_open(&url) {
                 eh_shared::diagnostics::warn("links", "Не удалось открыть Telegram");
-                post(|app| app.toast("Не удалось открыть Telegram", true));
+                post(|app| app.toast(&crate::strings::t("Не удалось открыть Telegram", "Could not open Telegram"), true));
             }
         });
     }
@@ -894,6 +1004,10 @@ impl App {
     // ------------------------------------------------------------------ установки в фоне
 
     fn on_job(self: &Rc<Self>, event: JobEvent, snap: JobSnapshot) {
+        // задача закончилась: установленное могло измениться
+        if !snap.running {
+            cards::DETECT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let serial = self.job_serial(&snap);
         self.update_background_indicators();
         self.detail_on_job(&snap);
@@ -907,14 +1021,22 @@ impl App {
                 if self.user_away() {
                     use eh_client::install::installer::InstallStage;
                     // Установщик скачан и ждёт подтверждения запуска — «нажмите, чтобы установить»
-                    let downloaded = matches!(snap.status.stage, InstallStage::Launching | InstallStage::Waiting | InstallStage::Extracting | InstallStage::Verifying);
+                    let downloaded =
+                        matches!(snap.status.stage, InstallStage::Launching | InstallStage::Waiting | InstallStage::Extracting | InstallStage::Verifying);
                     let (line, button) = if downloaded {
                         (
-                            if crate::strings::is_russian() { format!("«{}» скачан.", snap.title) } else { format!("“{}” is downloaded.", snap.title) },
+                            if crate::strings::is_russian() {
+                                format!("«{}» скачан.", snap.title)
+                            } else {
+                                format!("“{}” is downloaded.", snap.title)
+                            },
                             if crate::strings::is_russian() { "Нажмите, чтобы установить." } else { "Click to install." },
                         )
                     } else {
-                        (lf("{0}: installation needs your attention", &[&snap.title]), if crate::strings::is_russian() { "Нажмите, чтобы ответить." } else { "Click to respond." })
+                        (
+                            lf("{0}: installation needs your attention", &[&snap.title]),
+                            if crate::strings::is_russian() { "Нажмите, чтобы ответить." } else { "Click to respond." },
+                        )
                     };
                     self.notify_event(
                         &format!("needs:{}:{serial}", snap.resource_id),
@@ -991,7 +1113,6 @@ impl App {
         let key = format!("done:{}:{serial}", job.resource_id);
         // Итог удаления — всегда уведомлением Windows (окно деинсталлятора могло закрыть собой приложение)
         if job.kind == JobKind::Uninstall {
-            self.refresh_installed();
             self.notify_event(&key, &job.title, vec![text], None, crate::notify::Target::Installed, kind);
             let target = self.uninstall_targets.borrow_mut().remove(&job.resource_id);
             if let (Some((card, variant, several)), Some(o)) = (target, job.outcome.as_ref().filter(|o| o.fallback)) {
@@ -1086,7 +1207,7 @@ impl App {
         }
         self.ask(
             &l("Close Editor Helper while installing?"),
-            &lf("{0} is still being installed. Closing will cancel it; already downloaded parts are kept and the next attempt continues from them.", &[&names]),
+            &lf("{0} is still being installed. Closing will stop it; the queue and already downloaded parts are kept, and the installation continues the next time Editor Helper starts.", &[&names]),
             &l("Close anyway"),
             &l("Cancel"),
             &if from_close { l("Minimize") } else { String::new() },
@@ -1102,8 +1223,8 @@ impl App {
     }
 
     fn quit(&self) {
-        // Выход: задачи отменяются, скачанное остаётся для следующей попытки
-        self.installs.cancel_all(Duration::from_secs(2));
+        // Выход: задачи останавливаются, очередь и скачанное остаются до следующего запуска
+        self.installs.suspend_all(Duration::from_secs(2));
         self.tray.borrow_mut().take();
         let _ = slint::quit_event_loop();
     }

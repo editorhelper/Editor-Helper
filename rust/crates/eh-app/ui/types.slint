@@ -1,6 +1,6 @@
 // Данные, которые Rust передаёт интерфейсу
 
-export enum Page { home, all, scripts, plugins, programs, library, downloads, installed, admin, settings }
+export enum Page { home, all, scripts, plugins, programs, library, downloads, admin, settings }
 
 // Строка панели главной (обновления, последние действия): id карточки (пусто — строка
 // только для сведения), заголовок, подпись и метка справа
@@ -21,16 +21,19 @@ export struct CoverLayer {
     on: bool,
 }
 
-// Искра-крестик: центр (доли кадра) и сторона картинки (доля ширины кадра)
-export struct CoverSpark {
+// След лапы: центр (доли кадра), сторона картинки (доля ширины кадра), курс в градусах
+export struct CoverPaw {
     x: float,
     y: float,
     s: float,
+    r: float,
 }
 
 // Обложка в едином стиле, разобранная на слои (рисует eh-cover)
 export struct CoverArt {
     ready: bool,
+    // слои ещё рисуются: картинка сервера та же сцена в покое
+    expected: bool,
     // Все слои, сложенные в покое
     flat: image,
     glow: CoverLayer,
@@ -38,9 +41,9 @@ export struct CoverArt {
     ribbon-a: CoverLayer,
     ribbon-b: CoverLayer,
     ribbon-c: CoverLayer,
-    stars: CoverLayer,
-    spark: image,
-    sparks: [CoverSpark],
+    paw-field: CoverLayer,
+    paw: image,
+    paws: [CoverPaw],
     tile-back: CoverLayer,
     halo: CoverLayer,
     tile: CoverLayer,
@@ -60,6 +63,7 @@ export struct CardData {
     title: string,
     description: string,
     kind: string,
+    owner-only: bool,
     application: string,
     footer: string,
     cover: image,
@@ -77,28 +81,6 @@ export struct CardData {
     quick-status: string,
     quick-progress: float,
     quick-indeterminate: bool,
-}
-
-// Строка раздела «Установлено»: одна установленная версия
-export struct InstalledItem {
-    // id версии (для действий) и карточки (для перехода)
-    id: string,
-    card-id: string,
-    title: string,
-    // «Версия 2024 · RePack by X»
-    subtitle: string,
-    kind: string,
-    // «Установлено через Editor Helper» / «Найдено на компьютере»
-    source: string,
-    cover: image,
-    has-cover: bool,
-    busy: bool,
-    status: string,
-    progress: float,
-    indeterminate: bool,
-    error: string,
-    // Версия удалена: строка проигрывает уход, затем приложение убирает её
-    leaving: bool,
 }
 
 export struct CardRow {
@@ -277,6 +259,7 @@ export struct Choice {
 }
 
 export struct PackageForm {
+    id: string,
     version: string,
     post-url: string,
     mode: string,
@@ -314,6 +297,13 @@ export struct EditorData {
     version: string,
     author: string,
     tags: string,
+    en-description: string,
+    en-long-description: string,
+    en-category: string,
+    en-author: string,
+    en-tags: string,
+    // что не переведено или устарело; пусто — английская версия полная
+    en-note: string,
     supported-versions: string,
     installation-type: string,
     status: string,

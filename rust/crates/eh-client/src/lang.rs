@@ -2,26 +2,7 @@
 //! Приложение выставляет его вместе с языком интерфейса, процесс с правами
 //! администратора получает его в задании. По умолчанию — русский.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-static ENGLISH: AtomicBool = AtomicBool::new(false);
-
-pub fn set_english(on: bool) {
-    ENGLISH.store(on, Ordering::Relaxed);
-}
-
-pub fn english() -> bool {
-    ENGLISH.load(Ordering::Relaxed)
-}
-
-/// Фраза на текущем языке.
-pub fn t(ru: &'static str, en: &'static str) -> &'static str {
-    if english() {
-        en
-    } else {
-        ru
-    }
-}
+pub use eh_shared::lang::{english, set_english, t};
 
 /// `format!` на текущем языке, аргументы общие: `tf!("Папка {}", "Folder {}", path)`.
 #[macro_export]

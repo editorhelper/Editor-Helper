@@ -185,7 +185,8 @@ component AdminRowView inherits Rectangle {
                 spacing: 8px;
                 IconButton { icon: Icons.edit; label: @tr("Edit"); clicked => { root.edit(root.item.id); } }
                 IconButton { icon: Icons.copy; label: @tr("Duplicate"); clicked => { root.action(root.item.id, "duplicate"); } }
-                if root.item.status != "published": IconButton { icon: Icons.send; label: @tr("Publish"); clicked => { root.action(root.item.id, "publish"); } }
+                if root.item.status != "private": IconButton { icon: Icons.lock; label: @tr("Publish only for me"); clicked => { root.action(root.item.id, "publish-private"); } }
+                if root.item.status != "published": IconButton { icon: Icons.send; label: @tr("Publish for everyone"); clicked => { root.action(root.item.id, "publish"); } }
                 if root.item.status != "draft": IconButton { icon: Icons.hide; label: @tr("Unpublish"); clicked => { root.action(root.item.id, "unpublish"); } }
                 IconButton { icon: Icons.delete; label: @tr("Delete"); clicked => { root.action(root.item.id, "delete"); } }
             }
@@ -678,12 +679,29 @@ export component AdminEditor inherits Rectangle {
                         GlassInput { label: @tr("Address (slug)"); text <=> root.data.slug; placeholder: @tr("Created from the title"); }
                     }
                     FormSection {
+                        title: @tr("English version");
+                        Text { text: @tr("Shown when the app language is English. An empty field is filled from the built-in translations; a text you write yourself is kept as is."); font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                        if root.data.en-note != "": Text { text: root.data.en-note; font-size: 12px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; }
+                        FieldLabel { text: @tr("Short description (English)"); }
+                        GlassInput { label: @tr("Short description (English)"); text <=> root.data.en-description; multiline: true; min-height: 70px; }
+                        FieldLabel { text: @tr("Full description (English)"); }
+                        GlassInput { label: @tr("Full description (English)"); text <=> root.data.en-long-description; multiline: true; min-height: 110px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Category (English)"); } GlassInput { label: @tr("Category (English)"); text <=> root.data.en-category; } }
+                            VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Author (English)"); } GlassInput { label: @tr("Author (English)"); text <=> root.data.en-author; } }
+                        }
+                        FieldLabel { text: @tr("Tags (English, comma separated)"); }
+                        GlassInput { label: @tr("Tags (English, comma separated)"); text <=> root.data.en-tags; }
+                    }
+                    FormSection {
                         title: @tr("Publication");
                         HorizontalLayout {
                             spacing: 12px;
                             VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Status"); } GlassCombo { choices: root.statuses; value <=> root.data.status; label: @tr("Status"); } }
                             if root.data.status == "scheduled": VerticalLayout { spacing: 6px; FieldLabel { text: @tr("Publish at (local time, YYYY-MM-DD HH:MM)"); } GlassInput { label: @tr("Publish at (local time, YYYY-MM-DD HH:MM)"); text <=> root.data.scheduled-at; placeholder: "2026-12-01 12:00"; } }
                         }
+                        if root.data.status == "private": Text { text: @tr("This card is visible only to your Owner account. Other users cannot open or download it."); color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
                         Toggle { text: @tr("Show in “Featured”"); checked: root.data.is-featured; toggled(v) => { root.data.is-featured = v; } }
                         Toggle { text: @tr("Free"); checked: root.data.is-free; toggled(v) => { root.data.is-free = v; } }
                         FieldLabel { text: @tr("Note for the owner"); }

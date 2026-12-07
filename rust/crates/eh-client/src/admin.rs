@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{InstallDetection, ResourceLink};
+use crate::model::{InstallDetection, ResourceLink, ResourceTexts};
 use crate::session::SessionService;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -176,6 +176,21 @@ pub struct ImportReport {
     pub failed: usize,
 }
 
+/// Пропуски английской версии карточки: поля без перевода и поля, где русский текст
+/// изменился после того, как владелец вписал перевод.
+#[derive(Debug, Clone, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AdminL10n {
+    pub missing: Vec<String>,
+    pub stale: Vec<String>,
+}
+
+impl AdminL10n {
+    pub fn ok(&self) -> bool {
+        self.missing.is_empty() && self.stale.is_empty()
+    }
+}
+
 /// Карточка в том виде, в каком её отдаёт и принимает админ-API.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -217,6 +232,12 @@ pub struct AdminResource {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub documentation_url: Option<String>,
     pub links: Vec<ResourceLink>,
+    /// Английские тексты; None — не отправлять (на сервере останутся прежние).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub en: Option<ResourceTexts>,
+    /// Чего не хватает английской версии. Только для чтения.
+    #[serde(skip_serializing)]
+    pub l10n: AdminL10n,
     #[serde(skip_serializing)]
     pub published_at: String,
     #[serde(skip_serializing)]
@@ -263,6 +284,8 @@ impl Default for AdminResource {
             note: None,
             documentation_url: None,
             links: vec![],
+            en: None,
+            l10n: AdminL10n::default(),
             published_at: String::new(),
             updated_at: String::new(),
             source: None,
@@ -394,7 +417,7 @@ impl AdminService {
         let text = r.text().await.unwrap_or_default();
         let message = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
-            .and_then(|v| v.get("message").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(str::to_string))
+            .and_then(|v| v.get("message").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(crate::remote_text::localize))
             .unwrap_or_else(|| tf!("Сервер ответил ошибкой (HTTP {status}).", "The server responded with an error (HTTP {status})."));
         Err(AdminError { message, status })
     }
@@ -427,7 +450,7 @@ impl AdminService {
         Self::read(self.request(reqwest::Method::POST, &format!("/admin/api/resources/{}/duplicate", esc(id)))).await
     }
 
-    /// action: publish, unpublish или hide.
+    /// action: publish, publish-private, unpublish или hide.
     pub async fn set_status(&self, id: &str, action: &str) -> Result<AdminResource> {
         Self::read(self.request(reqwest::Method::POST, &format!("/admin/api/resources/{}/{action}", esc(id)))).await
     }

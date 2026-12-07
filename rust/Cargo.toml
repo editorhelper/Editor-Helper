@@ -31,6 +31,12 @@ codegen-units = 4
 strip = true
 panic = "unwind"
 
+# release с именами функций: для съёма стеков отладчиком (cargo build --profile profiling)
+[profile.profiling]
+inherits = "release"
+strip = false
+debug = "line-tables-only"
+
 # Обложки рисуются попиксельно: без оптимизации тест идёт секунды вместо долей
 [profile.dev.package.eh-cover]
 opt-level = 3

@@ -105,6 +105,9 @@ fn install_line(p: &InstallPackage) -> String {
 
 /// Тексты карточки: короткое и полное описание, теги.
 fn texts(title: &str, a: &Analysis, unit: &Unit, versions: &[String], p: &InstallPackage, kind: &str, application: &str) -> (String, String, Vec<String>) {
+    if let Some(profile) = super::curated::find(title) {
+        return (profile.short.clone(), profile.description(versions), vec![profile.application.clone(), profile.title.clone(), profile.author.clone()]);
+    }
     if let Some(profile) = a.profile {
         return (profile.short.to_string(), profiles::long_description(profile, versions), profile.tags.iter().map(|t| t.to_string()).collect());
     }
@@ -147,7 +150,8 @@ fn same_product(r: &ResourceRecord, key: &str) -> bool {
     let stored = r.extra.get("productKey").and_then(Value::as_str).map(squash);
     let by_title = product_from_title(&r.title).map(|t| squash(&t));
     let profile_hit = profiles::find(&r.title).is_some_and(|p| p.keys.contains(&key) || squash(p.title) == key);
-    stored.as_deref() == Some(key) || by_title.as_deref() == Some(key) || squash(&r.title) == key || profile_hit
+    let curated_hit = super::curated::find(&r.title).is_some_and(|p| squash(&p.title) == key || p.aliases.iter().any(|a| squash(a) == key));
+    stored.as_deref() == Some(key) || by_title.as_deref() == Some(key) || squash(&r.title) == key || profile_hit || curated_hit
 }
 
 fn package_view(p: &InstallPackage) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
@@ -163,7 +167,8 @@ fn package_view(p: &InstallPackage) -> (Option<String>, Option<String>, Option<S
 fn fill_package(p: &mut InstallPackage, unit: &Unit, a: &Analysis, chat: &str, kind: &str, application: &str) {
     let mut files = unit.files.clone();
     carry_hashes(&p.files, &mut files);
-    let changed = p.files.iter().map(|f| (f.document_id, f.size_bytes)).collect::<Vec<_>>() != files.iter().map(|f| (f.document_id, f.size_bytes)).collect::<Vec<_>>();
+    let changed =
+        p.files.iter().map(|f| (f.document_id, f.size_bytes)).collect::<Vec<_>>() != files.iter().map(|f| (f.document_id, f.size_bytes)).collect::<Vec<_>>();
     if changed && !p.files.is_empty() {
         p.pending = true;
     }
@@ -246,9 +251,10 @@ pub async fn apply(state: &Shared, unit: &Unit, a: &Analysis, chat: &str, reanal
     let mut holder: Option<(usize, usize)> = None;
     for (ri, r) in catalog.resources.iter().enumerate() {
         let packages = r.all_packages();
-        let hit = packages.iter().position(|p| p.files.iter().any(|f| docs.contains(&f.document_id)) && !p.pending).or_else(|| {
-            packages.iter().position(|p| p.files.iter().any(|f| docs.contains(&f.document_id)))
-        });
+        let hit = packages
+            .iter()
+            .position(|p| p.files.iter().any(|f| docs.contains(&f.document_id)) && !p.pending)
+            .or_else(|| packages.iter().position(|p| p.files.iter().any(|f| docs.contains(&f.document_id))));
         if let Some(pi) = hit {
             // Своя версия ресурса важнее чужой
             let ours = package_key(packages[pi]).as_deref() == Some(unit.key.as_str());
@@ -286,7 +292,10 @@ pub async fn apply(state: &Shared, unit: &Unit, a: &Analysis, chat: &str, reanal
                 let twins = packages.iter().filter(|q| q.files.iter().any(|f| docs.contains(&f.document_id))).count();
                 let mut applied = Applied { action: "linked".into(), ..base };
                 if twins > 1 {
-                    applied.review.push(format!("Эти файлы есть в {twins} версиях карточки «{}» — это одно сообщение альбома, лишние версии можно удалить.", record.title));
+                    applied.review.push(format!(
+                        "Эти файлы есть в {twins} версиях карточки «{}» — это одно сообщение альбома, лишние версии можно удалить.",
+                        record.title
+                    ));
                 }
                 return Ok(applied);
             }
@@ -347,7 +356,17 @@ pub async fn apply(state: &Shared, unit: &Unit, a: &Analysis, chat: &str, reanal
         for p in r.all_packages() {
             let mut theirs: Vec<(String, i64)> = p.files.iter().map(|f| (f.name.to_lowercase(), f.size_bytes)).collect();
             theirs.sort();
-            if !print.is_empty() && theirs == print {
+            let hashes = |files: &[crate::storage::PackageFile]| -> Option<Vec<(String, i64)>> {
+                let mut out = files.iter().map(|f| f.sha256.as_ref().map(|h| (h.to_lowercase(), f.size_bytes))).collect::<Option<Vec<_>>>()?;
+                out.sort();
+                Some(out)
+            };
+            let hash_match = match (hashes(&unit.files), hashes(&p.files)) {
+                (Some(a), Some(b)) => Some(!a.is_empty() && a == b),
+                _ => None,
+            };
+            if hash_match.unwrap_or(!print.is_empty() && theirs == print) {
+                let evidence = if hash_match == Some(true) { "одинаковый SHA-256" } else { "одинаковые имена и размеры" };
                 return Ok(Applied {
                     action: "duplicate".into(),
                     card_id: Some(r.id.clone()),
@@ -355,7 +374,11 @@ pub async fn apply(state: &Shared, unit: &Unit, a: &Analysis, chat: &str, reanal
                     package_id: Some(p.id.clone()),
                     duplicate_of: Some(format!("{} {}", r.title, p.version.clone().unwrap_or_default()).trim().to_string()),
                     version: p.version.clone(),
-                    review: vec![format!("Те же файлы (имена и размеры), что у версии {} карточки «{}»: повторная загрузка, новая версия не создана.", p.version.clone().unwrap_or_default(), r.title)],
+                    review: vec![format!(
+                        "Те же файлы ({evidence}), что у версии {} карточки «{}»: повторная загрузка, новая версия не создана.",
+                        p.version.clone().unwrap_or_default(),
+                        r.title
+                    )],
                     ..Default::default()
                 });
             }
@@ -396,7 +419,9 @@ pub async fn apply(state: &Shared, unit: &Unit, a: &Analysis, chat: &str, reanal
     let mut p = InstallPackage { pending: true, ..Default::default() };
     fill_package(&mut p, unit, a, chat, &kind, &app);
     if card_created && a.application_guessed {
-        p.review.push(ReviewItem { field: "application".into(), reason: format!("Программа карточки по посту не определилась — выбрана «{app}», проверьте.") });
+        p.review.push(ReviewItem {
+            field: "application".into(), reason: format!("Программа карточки по посту не определилась — выбрана «{app}», проверьте.")
+        });
     }
     packages.push(p);
     let index = packages.len() - 1;
@@ -411,6 +436,9 @@ pub async fn apply(state: &Shared, unit: &Unit, a: &Analysis, chat: &str, reanal
         record.description = short.clone();
         record.long_description = Some(long.clone());
         record.tags = tags.clone();
+        if let Some(profile) = super::curated::find(&record.title) {
+            profile.annotate(&mut record);
+        }
         record.installation_type = match package.method.as_deref() {
             Some("copy") => "CopyToFolder".into(),
             Some("manual") => "Manual".into(),

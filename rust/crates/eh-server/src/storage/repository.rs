@@ -38,8 +38,15 @@ impl CatalogRepository {
         self.catalog.load().await
     }
 
+    /// Любая запись каталога заодно дополняет английские тексты карточек.
     pub async fn update_catalog<R>(&self, change: impl FnOnce(&mut CatalogData) -> R) -> Result<R, StoreError> {
-        self.catalog.update(change).await
+        self.catalog
+            .update(|catalog| {
+                let result = change(catalog);
+                localize(catalog);
+                result
+            })
+            .await
     }
 
     pub async fn load_discovered(&self) -> Result<DiscoveredData, StoreError> {
@@ -61,6 +68,7 @@ impl CatalogRepository {
         self.catalog
             .update(move |catalog| {
                 record.updated_at = NetDate::now();
+                crate::l10n::fill(&mut record);
                 match catalog.resources.iter().position(|r| r.id == record.id) {
                     Some(i) => catalog.resources[i] = record.clone(),
                     None => catalog.resources.push(record.clone()),
@@ -132,6 +140,25 @@ impl CatalogRepository {
             .await
     }
 
+    /// Карточки без английских текстов получают их из памяти переводов. Каталог, в
+    /// котором дополнять нечего, не переписывается.
+    pub async fn localize(&self) -> Result<usize, StoreError> {
+        let catalog = self.catalog.load().await?;
+        if !catalog.resources.iter().any(|r| crate::l10n::fill(&mut r.clone())) {
+            return Ok(0);
+        }
+        self.catalog
+            .update(|catalog| {
+                let changed = localize(catalog);
+                if changed > 0 {
+                    // клиенты перечитывают каталог по этой отметке
+                    catalog.last_updated = NetDate::now();
+                }
+                changed
+            })
+            .await
+    }
+
     /// Пакеты без постоянного Id получают его. Повторный запуск ничего не меняет.
     pub async fn ensure_package_ids(&self) -> Result<(), StoreError> {
         let catalog = self.catalog.load().await?;
@@ -150,6 +177,10 @@ impl CatalogRepository {
             })
             .await
     }
+}
+
+fn localize(catalog: &mut CatalogData) -> usize {
+    catalog.resources.iter_mut().map(|r| crate::l10n::fill(r) as usize).sum()
 }
 
 /// Уникальные Id пакетов карточки: пустые и повторяющиеся получают новый.

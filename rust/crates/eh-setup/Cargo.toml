@@ -1,7 +1,7 @@
 [package]
 name = "eh-setup"
 description = "Установщик и деинсталлятор Editor Helper (замена Setup/EditorHelper.Setup на C#)"
-version = "1.0.0"
+version = "1.0.1"
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -21,6 +21,8 @@ path = "src/bin/eh-pack.rs"
 
 [dependencies]
 eh-shared = { path = "../eh-shared" }
+# фон окна (eh-app/src/background.rs) рисует следы лап из eh-cover
+eh-cover = { path = "../eh-cover" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2.workspace = true
 hex.workspace = true

@@ -19,7 +19,7 @@ pub fn apply_language(language: &str) {
     RUSSIAN.store(ru, Ordering::SeqCst);
     // Отчёты и причины отказа из ядра (ручное удаление и т. п.) — на том же языке
     eh_client::lang::set_english(!ru);
-    let _ =slint::select_bundled_translation(if ru { "ru" } else { "" });
+    let _ = slint::select_bundled_translation(if ru { "ru" } else { "" });
 }
 
 pub fn is_russian() -> bool {
@@ -35,6 +35,11 @@ pub fn l(key: &str) -> String {
     }
 }
 
+/// Фраза на языке интерфейса для текстов, которых нет в таблице.
+pub fn t(ru: &str, en: &str) -> String {
+    if is_russian() { ru } else { en }.to_string()
+}
+
 /// Перевод с подстановкой `{0}`, `{1}`, …
 pub fn lf(key: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut text = l(key);
@@ -42,15 +47,6 @@ pub fn lf(key: &str, args: &[&dyn std::fmt::Display]) -> String {
         text = text.replace(&format!("{{{i}}}"), &a.to_string());
     }
     text
-}
-
-/// Текст ошибки каталога от eh-client (английский ключ) на языке интерфейса. Фраза с
-/// кодом HTTP переводится по шаблону, остальные — по таблице.
-pub fn catalog_error_text(message: &str) -> String {
-    if let Some(code) = message.strip_prefix("The server returned an unexpected response (HTTP ").and_then(|r| r.strip_suffix(").")) {
-        return lf("The server returned an unexpected response (HTTP {0}).", &[&code]);
-    }
-    l(message)
 }
 
 /// Русское склонение: 1 версия, 2 версии, 5 версий.

@@ -73,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
         state.stable_installer.clone(),
     );
     bot.set_diagnostics(state.diagnostics.clone());
+    bot.set_maintenance(state.maintenance.clone());
     let autoimport = state.autoimport.clone();
     bot.on_files_post(std::sync::Arc::new(move || autoimport.wake("channel-post")));
     tokio::spawn(bot.run());
@@ -83,8 +84,19 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
+            // systemctl stop шлёт SIGTERM: раньше его ловил только Ctrl+C, и плановая
+            // остановка обрывала запросы на полпути; теперь текущие запросы дорабатывают
+            #[cfg(unix)]
+            {
+                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {},
+                    _ = term.recv() => {},
+                }
+            }
+            #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
-            tracing::info!("Остановка сервера");
+            tracing::info!("Остановка сервера: дорабатывают текущие запросы");
         })
         .await?;
     Ok(())

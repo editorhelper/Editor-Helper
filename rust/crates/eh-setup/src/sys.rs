@@ -3,6 +3,7 @@
 //! версия ОС, мьютекс единственного экземпляра. На других ОС — заглушки (установщик
 //! только для Windows; заглушки нужны, чтобы рабочее пространство собиралось на Linux).
 
+use eh_shared::tf;
 use std::path::{Path, PathBuf};
 
 pub const APP_NAME: &str = "Editor Helper";
@@ -50,7 +51,9 @@ mod imp {
 
     pub fn register_uninstall(key_path: &str, target: &Path, version: &str) -> Result<(), String> {
         let size_kb = folder_size(target) / 1024;
-        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(key_path).map_err(|e| format!("Не удалось создать запись в реестре: {e}"))?;
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(key_path)
+            .map_err(|e| tf!("Не удалось создать запись в реестре: {e}", "Could not create the registry entry: {e}"))?;
         let exe = target.join("EditorHelper.exe");
         let uninstaller = target.join("uninstall").join("EditorHelperSetup.exe");
         let set = |name: &str, value: &str| key.set_value(name, &value).map_err(|e| e.to_string());
@@ -243,13 +246,13 @@ mod imp {
         unsafe {
             let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_ISHELL_LINK_W, &mut link);
             if hr < 0 || link.is_null() {
-                return Err(format!("ShellLink недоступен (0x{hr:08X})"));
+                return Err(tf!("ShellLink недоступен (0x{hr:08X})", "ShellLink is unavailable (0x{hr:08X})"));
             }
             let mut persist: *mut c_void = std::ptr::null_mut();
             let hr = (vtbl::<UnknownVtbl>(link).query_interface)(link, &IID_IPERSIST_FILE, &mut persist);
             if hr < 0 || persist.is_null() {
                 (vtbl::<UnknownVtbl>(link).release)(link);
-                return Err(format!("IPersistFile недоступен (0x{hr:08X})"));
+                return Err(tf!("IPersistFile недоступен (0x{hr:08X})", "IPersistFile is unavailable (0x{hr:08X})"));
             }
             Ok((link, persist))
         }
@@ -272,7 +275,7 @@ mod imp {
             hr
         };
         if hr < 0 {
-            return Err(format!("ярлык не сохранён (0x{hr:08X})"));
+            return Err(tf!("ярлык не сохранён (0x{hr:08X})", "the shortcut was not saved (0x{hr:08X})"));
         }
         Ok(())
     }
@@ -472,7 +475,7 @@ mod imp {
         None
     }
     pub fn create_shortcut(_: &Path, _: &Path, _: &Path, _: &str, _: &str) -> Result<(), String> {
-        Err("ярлыки только в Windows".into())
+        Err(eh_shared::lang::t("ярлыки только в Windows", "shortcuts are available only on Windows").into())
     }
     pub fn shortcut_target(_: &Path) -> Option<PathBuf> {
         None

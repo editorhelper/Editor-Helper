@@ -1,6 +1,11 @@
 //! Глобальный менеджер установок и скачиваний (перенос InstallManager.cs). Задача живёт
 //! отдельно от страниц: переход в другой раздел или сворачивание окна её не прерывает.
 //! На одну карточку — одна активная задача; повторный запуск возвращает идущую.
+//!
+//! Задачи идут очередью (`install::queue`): одна загрузка и одна установка или удаление за
+//! раз, в порядке запуска. Задача может ждать другую (плагин — установку своего редактора):
+//! если та не удалась, зависимая не начинается. Очередь установок записана на диск и
+//! продолжается после перезапуска приложения.
 
 use crate::lang::t;
 use crate::tf;
@@ -10,8 +15,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::cancel::CancelFlag;
-use crate::install::installer::{self, InstallContext, InstallOutcome, InstallStage, InstallStatus};
+use crate::install::installer::{self, queued_text, InstallContext, InstallOutcome, InstallStage, InstallStatus, QueuedFor};
 use crate::model::Resource;
+
+/// Установка в очереди, как она записана на диск.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SavedJob {
+    resource: Resource,
+    /// Задачи, которых эта ждёт (id версий)
+    #[serde(default)]
+    after: Vec<String>,
+    /// Дошла до распаковки или установщика: после перезапуска сначала проверить, не стоит ли уже
+    #[serde(default)]
+    started: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
@@ -58,6 +75,12 @@ pub struct InstallManager {
     runtime: tokio::runtime::Handle,
     /// Как часто повторять удаление, если установщик ещё держит файлы.
     pub cleanup_retry: Duration,
+    /// Чем закончились установки этого сеанса (true — поставлено): для зависимых задач
+    results: Mutex<HashMap<String, bool>>,
+    /// Приложение закрывается: отменённые задачи остаются в записанной очереди
+    closing: std::sync::atomic::AtomicBool,
+    /// Запись очереди на диск идёт по одной
+    saving: Mutex<()>,
 }
 
 fn key(id: &str) -> String {
@@ -73,6 +96,9 @@ impl InstallManager {
             updates_root,
             runtime,
             cleanup_retry: Duration::from_secs(30),
+            results: Mutex::new(HashMap::new()),
+            closing: std::sync::atomic::AtomicBool::new(false),
+            saving: Mutex::new(()),
         })
     }
 
@@ -197,6 +223,103 @@ impl InstallManager {
         Ok((snapshot, cancel))
     }
 
+    // ------------------------------------------------------------------ очередь на диске
+
+    fn queue_file(&self) -> PathBuf {
+        self.ctx.root.join(".jobs").join("queue.json")
+    }
+
+    fn saved(&self) -> Vec<SavedJob> {
+        std::fs::read_to_string(self.queue_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    fn save(&self, change: impl FnOnce(&mut Vec<SavedJob>)) {
+        let _one = self.saving.lock().unwrap();
+        let mut list = self.saved();
+        let before = list.len();
+        change(&mut list);
+        let file = self.queue_file();
+        if list.is_empty() {
+            if before > 0 {
+                let _ = std::fs::remove_file(&file);
+            }
+            return;
+        }
+        let Ok(text) = serde_json::to_string(&list) else { return };
+        let _ = file.parent().map(std::fs::create_dir_all);
+        // запись целиком: оборванная не оставит половину файла
+        let tmp = file.with_extension("tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &file);
+        }
+    }
+
+    /// Сбросить очередь на диске, не трогая идущие задачи.
+    pub fn forget_saved(&self) {
+        self.save(|list| list.clear());
+    }
+
+    /// Сколько установок ждёт продолжения с прошлого запуска.
+    pub fn saved_count(&self) -> usize {
+        self.saved().len()
+    }
+
+    /// Продолжить очередь прошлого запуска в том же порядке. Задача, которая уже дошла до
+    /// установщика, сначала проверяется: если программа стоит, повторно она не ставится.
+    pub fn restore(self: &Arc<Self>) -> Vec<JobSnapshot> {
+        let saved = self.saved();
+        let mut started = vec![];
+        for job in saved {
+            let several = job.resource.install_packages().len() > 1;
+            let done = job.started && {
+                (self.ctx.invalidate)();
+                self.ctx.detection.detect(&job.resource, several, self.ctx.system.as_ref()).state == crate::install::detector::InstallState::Installed
+            };
+            if done {
+                eh_shared::diagnostics::info("operations", &format!("Очередь: «{}» уже установлена, повтор не нужен", job.resource.title));
+                let id = job.resource.id.clone();
+                self.save(|list| list.retain(|j| !j.resource.id.eq_ignore_ascii_case(&id)));
+                continue;
+            }
+            eh_shared::diagnostics::info("operations", &format!("Очередь: продолжается установка «{}»", job.resource.title));
+            started.push(self.start_package_after(job.resource, job.after));
+        }
+        started
+    }
+
+    /// Ждёт задачи, от которых зависит эта. Err — отменено или зависимость не установилась.
+    async fn wait_for(self: &Arc<Self>, id: &str, after: &[String], cancel: &CancelFlag) -> Result<(), InstallOutcome> {
+        let mut told = String::new();
+        loop {
+            let running = after.iter().find_map(|dep| self.find(dep).filter(|j| j.running).map(|j| j.title));
+            let Some(title) = running else { break };
+            if cancel.is_cancelled() {
+                let text = t("Отменено.", "Cancelled.");
+                self.update(id, |s| s.status = InstallStatus::new(InstallStage::Cancelled, text));
+                return Err(InstallOutcome { message: text.into(), ..Default::default() });
+            }
+            if told != title {
+                told = title.clone();
+                self.update(id, |s| s.status = InstallStatus::new(InstallStage::Queued, tf!("Ждёт установки «{title}»", "Waiting for “{title}” to be installed")));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let failed = {
+            let results = self.results.lock().unwrap();
+            after.iter().find(|dep| results.get(&key(dep)) == Some(&false)).cloned()
+        };
+        if let Some(dep) = failed {
+            let title = self.find(&dep).map(|j| j.title).unwrap_or(dep);
+            let message = tf!(
+                "Установка не начата: «{title}» не установлена, а без неё этот ресурс не ставится. Установите её и повторите.",
+                "Installation was not started: “{title}” was not installed, and this resource needs it. Install it and try again."
+            );
+            self.update(id, |s| s.status = InstallStatus::new(InstallStage::Failed, message.clone()));
+            return Err(InstallOutcome { message, ..Default::default() });
+        }
+        Ok(())
+    }
+
     fn finish(self: &Arc<Self>, id: &str, outcome: InstallOutcome) {
         let snap = {
             let mut jobs = self.jobs.lock().unwrap();
@@ -207,6 +330,13 @@ impl InstallManager {
             job.snapshot.asking_launch = false;
             job.snapshot.clone()
         };
+        if snap.kind == JobKind::Package {
+            self.results.lock().unwrap().insert(key(id), snap.outcome.as_ref().is_some_and(|o| o.installed));
+            // закрытие приложения задачу не отменяет насовсем: она продолжится при запуске
+            if !self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+                self.save(|list| list.retain(|j| !j.resource.id.eq_ignore_ascii_case(id)));
+            }
+        }
         self.raise(JobEvent::Changed, &snap);
         self.raise(JobEvent::Finished, &snap);
         let outcome = snap.outcome.as_ref().unwrap();
@@ -215,17 +345,43 @@ impl InstallManager {
 
     /// Ставит программу из поста. Диалоги (выбор установщика, подпись) идут через контекст.
     pub fn start_package(self: &Arc<Self>, resource: Resource) -> JobSnapshot {
+        self.start_package_after(resource, vec![])
+    }
+
+    /// То же, но после задач `after` (id версий): пока они идут — ждёт, не удались — не начинается.
+    pub fn start_package_after(self: &Arc<Self>, resource: Resource, after: Vec<String>) -> JobSnapshot {
         let (snapshot, cancel) = match self.start(&resource, JobKind::Package) {
             Ok(v) => v,
             Err(existing) => return existing,
         };
         self.raise(JobEvent::Changed, &snapshot);
+        {
+            let saved = SavedJob { resource: resource.clone(), after: after.clone(), started: false };
+            self.save(move |list| {
+                list.retain(|j| !j.resource.id.eq_ignore_ascii_case(&saved.resource.id));
+                list.push(saved);
+            });
+        }
         let me = self.clone();
         let id = resource.id.clone();
         self.runtime.spawn(async move {
+            if let Err(outcome) = me.wait_for(&id, &after, &cancel).await {
+                me.finish(&id, outcome);
+                return;
+            }
             let progress_owner = me.clone();
             let pid = id.clone();
+            let reached = std::sync::atomic::AtomicBool::new(false);
             let progress: installer::Progress = Arc::new(move |status: InstallStatus| {
+                // дошли до распаковки или установщика: запомнить для продолжения после перезапуска
+                let installing = matches!(status.stage, InstallStage::Extracting | InstallStage::Launching | InstallStage::Waiting | InstallStage::Copying);
+                if installing && !reached.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    progress_owner.save(|list| {
+                        if let Some(j) = list.iter_mut().find(|j| j.resource.id.eq_ignore_ascii_case(&pid)) {
+                            j.started = true;
+                        }
+                    });
+                }
                 progress_owner.update(&pid, |s| s.status = status);
             });
             let mut ctx = me.ctx.clone();
@@ -288,6 +444,7 @@ impl InstallManager {
             let progress: installer::Progress = Arc::new(move |status: InstallStatus| {
                 owner.update(&pid, |s| s.status = status);
             });
+            let Some(_pass) = me.enter_installs(&id, &cancel).await else { return };
             let out = crate::install::uninstaller::uninstall(&me.ctx, &resource, several, &plan, progress, cancel).await;
             me.finish(&id, InstallOutcome { installed: out.removed, message: out.message, fallback: out.fallback, ..Default::default() });
         });
@@ -303,7 +460,7 @@ impl InstallManager {
         job: crate::install::manual_uninstall::Job,
         on_report: Box<dyn FnOnce(crate::install::manual_uninstall::Report) + Send>,
     ) -> JobSnapshot {
-        let (snapshot, _cancel) = match self.start(&resource, JobKind::Uninstall) {
+        let (snapshot, cancel) = match self.start(&resource, JobKind::Uninstall) {
             Ok(v) => v,
             Err(existing) => return existing,
         };
@@ -315,12 +472,29 @@ impl InstallManager {
             let progress: installer::Progress = Arc::new(move |status: InstallStatus| {
                 owner.update(&pid, |s| s.status = status);
             });
+            let Some(_pass) = me.enter_installs(&id, &cancel).await else { return };
             let (removed, message, report) = crate::install::manual_uninstall::uninstall(&me.ctx, &resource, several, job, progress).await;
-            let backup = report.backup.clone();
             on_report(report);
-            me.finish(&id, InstallOutcome { installed: removed, message, folder: backup, ..Default::default() });
+            me.finish(&id, InstallOutcome { installed: removed, message, ..Default::default() });
         });
         snapshot
+    }
+
+    /// Очередь удаления: общая с установками. None — отменено в ожидании, задача закрыта.
+    async fn enter_installs(self: &Arc<Self>, id: &str, cancel: &CancelFlag) -> Option<crate::install::queue::Pass> {
+        let (owner, pid) = (self.clone(), id.to_string());
+        let wait = move |ahead: usize| {
+            owner.update(&pid, |s| s.status = InstallStatus::new(InstallStage::Queued, queued_text(QueuedFor::Uninstall, ahead)));
+        };
+        let pass = self.ctx.queue.installs.enter(id, cancel, &wait).await;
+        if pass.is_none() {
+            let text = t("Удаление отменено.", "Removal cancelled.");
+            self.update(id, |s| s.status = InstallStatus::new(InstallStage::Cancelled, text));
+            self.finish(id, InstallOutcome { message: text.into(), ..Default::default() });
+        } else {
+            self.update(id, |s| s.status = InstallStatus::new(InstallStage::Uninstalling, t("Подготовка к удалению", "Preparing to uninstall")));
+        }
+        pass
     }
 
     /// Установщик иногда держит свои файлы после установки: удаление повторяется, пока не отпустит.
@@ -360,6 +534,16 @@ impl InstallManager {
         let me = self.clone();
         let id = resource.id.clone();
         self.runtime.spawn(async move {
+            // одна загрузка за раз, в порядке запуска
+            let (owner, pid) = (me.clone(), id.clone());
+            let wait = move |ahead: usize| {
+                owner.update(&pid, |s| s.status = InstallStatus::new(InstallStage::Queued, queued_text(QueuedFor::Download, ahead)));
+            };
+            let Some(_pass) = me.ctx.queue.downloads.enter(&id, &cancel, &wait).await else {
+                me.update(&id, |s| s.status = InstallStatus::new(InstallStage::Cancelled, t("Скачивание отменено", "Download cancelled")));
+                me.finish(&id, InstallOutcome { message: t("Скачивание отменено.", "Download cancelled.").into(), ..Default::default() });
+                return;
+            };
             me.update(&id, |s| s.status = InstallStatus::new(InstallStage::Downloading, t("Скачивание", "Downloading")));
             let (owner, pid) = (me.clone(), id.clone());
             let progress = move |received: i64, total: i64| {
@@ -423,8 +607,21 @@ impl InstallManager {
         }
     }
 
-    /// Отменяет все задачи (выход из приложения) и ждёт их завершения не дольше timeout.
+    /// Выход из приложения: задачи останавливаются, но очередь остаётся на диске и
+    /// продолжится при следующем запуске (`restore`).
+    pub fn suspend_all(self: &Arc<Self>, timeout: Duration) {
+        self.closing.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.stop_all(timeout);
+    }
+
+    /// Отменяет все задачи насовсем (выход из учётной записи, доступ закрыт): очередь
+    /// на диске тоже сбрасывается.
     pub fn cancel_all(self: &Arc<Self>, timeout: Duration) {
+        self.save(|list| list.clear());
+        self.stop_all(timeout);
+    }
+
+    fn stop_all(self: &Arc<Self>, timeout: Duration) {
         let ids: Vec<String> = self.active_jobs().into_iter().map(|j| j.resource_id).collect();
         for id in &ids {
             self.cancel(id);

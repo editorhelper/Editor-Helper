@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Duration, Utc};
-use rand::{Rng, RngCore};
+use rand::RngCore;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
@@ -21,8 +21,6 @@ pub struct IdentityStore {
     pub(crate) ip_seen: Mutex<std::collections::HashMap<(i64, std::net::IpAddr), std::time::Instant>>,
     conn: Mutex<Connection>,
     owner_session_hours: i64,
-    pub(crate) owner_telegram_id: Option<i64>,
-    pub(crate) step_up_privileged: bool,
 }
 
 pub(crate) fn hash(value: &str) -> String {
@@ -177,7 +175,7 @@ fn find_or_create_local_user(c: &Connection, name: &str) -> rusqlite::Result<i64
 }
 
 impl IdentityStore {
-    pub fn open(data_dir: &Path, owner_session_hours: i64, owner_telegram_id: Option<i64>, step_up_privileged: bool) -> Result<Arc<IdentityStore>> {
+    pub fn open(data_dir: &Path, owner_session_hours: i64) -> Result<Arc<IdentityStore>> {
         std::fs::create_dir_all(data_dir)?;
         let conn = Connection::open(data_dir.join("identity.db"))?;
         conn.busy_timeout(std::time::Duration::from_secs(30))?;
@@ -194,8 +192,6 @@ impl IdentityStore {
             has_ip_rules: std::sync::atomic::AtomicBool::new(has_ip_rules),
             ip_seen: Mutex::new(Default::default()),
             owner_session_hours: owner_session_hours.clamp(1, 24),
-            owner_telegram_id,
-            step_up_privileged,
         }))
     }
 
@@ -572,6 +568,53 @@ impl IdentityStore {
         self.with(|c| add_audit(c, actor, action, target, details))
     }
 
+    // ------------------------------------------------------------ рассылки бота
+
+    /// Кому бот может написать: аккаунты с Telegram ID и те, кто открывал бота (выбрал
+    /// язык). Без заблокированных и приостановленных аккаунтов и без тех, кто заблокировал
+    /// бота (bot_unreachable — до их следующего сообщения боту).
+    pub fn broadcast_recipients(&self, exclude: Option<i64>) -> Result<Vec<i64>> {
+        self.with(|c| {
+            let mut ids: Vec<i64> = c
+                .prepare("SELECT telegram_id FROM users WHERE telegram_id IS NOT NULL UNION SELECT telegram_id FROM bot_languages")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let unreachable: std::collections::HashSet<i64> = c.prepare("SELECT telegram_id FROM bot_unreachable")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let mut out = Vec::with_capacity(ids.len());
+            ids.sort_unstable();
+            ids.dedup();
+            for tg in ids {
+                if tg <= 0 || Some(tg) == exclude || unreachable.contains(&tg) {
+                    continue;
+                }
+                let user: Option<i64> = c.query_row("SELECT id FROM users WHERE telegram_id=?1", [tg], |r| r.get(0)).optional()?;
+                if let Some(id) = user {
+                    if super::access::effective(c, id)?.status != super::access::UserStatus::Active {
+                        continue;
+                    }
+                }
+                out.push(tg);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Telegram ответил «бот заблокирован» / «чат не найден»: рассылки этого человека пропускают.
+    pub fn mark_bot_unreachable(&self, telegram_id: i64, reason: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO bot_unreachable(telegram_id,reason,since) VALUES(?1,?2,?3) ON CONFLICT(telegram_id) DO UPDATE SET reason=excluded.reason",
+                params![telegram_id, reason, now_o()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Человек снова написал боту — снова получает рассылки.
+    pub fn clear_bot_unreachable(&self, telegram_id: i64) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM bot_unreachable WHERE telegram_id=?1", [telegram_id]).map(|_| ()))
+    }
+
     // ------------------------------------------------------------ кастомные роли
 
     pub fn list_custom_roles(&self) -> Result<Vec<CustomRole>> {
@@ -774,10 +817,6 @@ pub(crate) fn create_session(tx: &Transaction<'_>, mut user: AuthUser, owner_hou
     Ok(LoginResult { token, expires_at: expires, user })
 }
 
-pub(crate) fn random_number(low: i32, high_exclusive: i32) -> i32 {
-    rand::rngs::OsRng.gen_range(low..high_exclusive)
-}
-
 fn initialize(c: &Connection) -> Result<()> {
     // e_sqlite3 у C#-сервера собран с FOREIGN_KEYS=1: каскадные удаления ролей рассчитаны на это
     c.execute_batch("PRAGMA foreign_keys=ON;")?;
@@ -852,6 +891,11 @@ fn initialize(c: &Connection) -> Result<()> {
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS ix_device_unbind_attempts ON device_unbind_attempts(telegram_id,created_at);
+        CREATE TABLE IF NOT EXISTS bot_unreachable (
+            telegram_id INTEGER PRIMARY KEY,
+            reason TEXT NOT NULL,
+            since TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS bot_languages (
             telegram_id INTEGER PRIMARY KEY,
             language TEXT NOT NULL,

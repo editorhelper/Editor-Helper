@@ -41,6 +41,8 @@ pub struct AppState {
     pub autoimport: Arc<crate::autoimport::AutoImport>,
     pub rollout: Arc<crate::api::rollout::Rollout>,
     pub stable_installer: Arc<crate::telegram::releases::StableInstallerService>,
+    /// Технические работы (бот и приложение).
+    pub maintenance: Arc<crate::maintenance::Maintenance>,
 }
 
 pub type Shared = Arc<AppState>;
@@ -418,6 +420,7 @@ pub fn build_router(state: Shared) -> Router {
         .merge(crate::api::updates::routes())
         .merge(crate::api::rollout::routes(&state))
         .merge(crate::api::support::routes())
+        .merge(crate::api::status::routes(&state))
         .merge(crate::api::admin::routes(&state));
 
     routes

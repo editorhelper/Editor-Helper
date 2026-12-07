@@ -8,5 +8,6 @@ pub mod public;
 pub mod rate_limit;
 pub mod rollout;
 pub mod scheduled;
+pub mod status;
 pub mod support;
 pub mod updates;

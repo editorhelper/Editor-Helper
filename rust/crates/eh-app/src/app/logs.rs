@@ -1,5 +1,6 @@
 //! UI получает снимки памяти. Экспорт/папка/clipboard выполняются вне UI-потока.
 use super::{post, App};
+use crate::strings::t;
 use crate::LogRow;
 use eh_shared::diagnostics::{self, Entry, Level};
 use slint::{ModelRc, VecModel};
@@ -107,9 +108,15 @@ pub fn refresh(app: &Rc<App>, force: bool) {
             app.console.seen.set(seq);
             *app.console.health.borrow_mut() = (dropped, error.clone());
             let status = match error {
-                Some(e) => format!("Ошибка записи на диск: {e}"),
-                None if dropped > 0 => format!("Строк: {count} / 2000 · Пропуски при перегрузке: {dropped}"),
-                None => format!("Строк: {count} / 2000 · UTC · Выделите текст или скопируйте отфильтрованные логи"),
+                Some(e) => format!("{}: {e}", t("Ошибка записи на диск", "Disk write error")),
+                None if dropped > 0 => {
+                    format!("{}: {count} / 2000 · {}: {dropped}", t("Строк", "Lines"), t("Пропуски при перегрузке", "Dropped under load"))
+                }
+                None => format!(
+                    "{}: {count} / 2000 · UTC · {}",
+                    t("Строк", "Lines"),
+                    t("Выделите текст или скопируйте отфильтрованные логи", "Select text or copy the filtered logs")
+                ),
             };
             app.ui().set_logs_status(status.into());
             app.ui().set_logs_revision(app.ui().get_logs_revision().wrapping_add(1));
@@ -159,7 +166,16 @@ pub fn action(app: &Rc<App>, action: &str) {
                 })
                 .await
                 .unwrap_or(false);
-                post(move |app| app.toast(if ok { "Логи скопированы" } else { "Буфер обмена недоступен" }, !ok));
+                post(move |app| {
+                    app.toast(
+                        &if ok {
+                            t("Логи скопированы", "Logs copied")
+                        } else {
+                            t("Буфер обмена недоступен", "The clipboard is unavailable")
+                        },
+                        !ok,
+                    )
+                });
             });
         }
         "folder" => {
@@ -167,7 +183,7 @@ pub fn action(app: &Rc<App>, action: &str) {
             app.rt.spawn_blocking(move || {
                 let ok = std::fs::create_dir_all(&path).is_ok() && eh_client::platform::process::shell_open(&path.display().to_string());
                 if !ok {
-                    post(|app| app.toast("Не удалось открыть папку логов", true));
+                    post(|app| app.toast(&t("Не удалось открыть папку логов", "Could not open the logs folder"), true));
                 }
             });
         }
@@ -179,7 +195,7 @@ pub fn action(app: &Rc<App>, action: &str) {
             }
             app.rt.spawn(async move {
                 let file = rfd::AsyncFileDialog::new()
-                    .set_title("Экспорт логов Editor Helper")
+                    .set_title(t("Экспорт логов Editor Helper", "Export Editor Helper logs"))
                     .set_file_name("EditorHelper-diagnostics.log")
                     .add_filter("Logs", &["log", "txt"])
                     .save_file()
@@ -197,10 +213,10 @@ fn export_to(app: &Rc<App>, logger: std::sync::Arc<diagnostics::Logger>, path: s
     app.rt.spawn(async move {
         let result = tokio::task::spawn_blocking(move || logger.export(&path)).await;
         post(move |app| match result {
-            Ok(Ok(())) => app.toast("Логи экспортированы", false),
+            Ok(Ok(())) => app.toast(&t("Логи экспортированы", "Logs exported"), false),
             other => {
                 diagnostics::warn("logs", &format!("Ошибка экспорта: {other:?}"));
-                app.toast("Не удалось экспортировать логи", true);
+                app.toast(&t("Не удалось экспортировать логи", "Could not export the logs"), true);
             }
         });
     });

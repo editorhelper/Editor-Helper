@@ -1,7 +1,7 @@
 [package]
 name = "eh-updater"
 description = "Обновлятор Editor Helper: ставит проверенную версию, проверяет её запуск и возвращает прежнюю при сбое"
-version = "1.0.0"
+version = "1.0.1"
 publish = false
 edition.workspace = true
 license.workspace = true

@@ -18,6 +18,7 @@
 pub mod analyze;
 pub mod archive;
 pub mod cards;
+pub mod curated;
 pub mod group;
 pub mod model;
 pub mod profiles;
@@ -381,10 +382,7 @@ async fn run_inner(state: &Shared, run: &mut RunRecord) -> Result<(), String> {
         .items
         .iter()
         .filter(|i| {
-            i.reanalyze
-                || i.status == status::NEW
-                || (i.status == status::RETRY && i.next_retry_at.is_none_or(|t| t <= now()))
-                || i.status == status::WAITING
+            i.reanalyze || i.status == status::NEW || (i.status == status::RETRY && i.next_retry_at.is_none_or(|t| t <= now())) || i.status == status::WAITING
         })
         .map(|i| i.key.clone())
         .take(MAX_ANALYSES)
@@ -396,7 +394,13 @@ async fn run_inner(state: &Shared, run: &mut RunRecord) -> Result<(), String> {
         // Забираем просьбу о повторном разборе: новая, пришедшая во время разбора, сохранится
         let reanalyze = item.reanalyze;
         let k = key.clone();
-        let _ = ai.update(move |s| if let Some(i) = s.item_mut(&k) { i.reanalyze = false }).await;
+        let _ = ai
+            .update(move |s| {
+                if let Some(i) = s.item_mut(&k) {
+                    i.reanalyze = false
+                }
+            })
+            .await;
         let outcome = process(state, &chat, unit, item, reanalyze).await;
         run.analyzed += 1;
         match outcome.status.as_str() {
@@ -449,11 +453,23 @@ async fn process(state: &Shared, chat: &str, unit: &group::Unit, mut item: Item,
     item.problems = a.problems.clone();
     item.build = Some(a.recipe.build.label());
     item.method = Some(a.recipe.recipe.method.as_str().to_string());
-    item.installer = a.recipe.recipe.installer.clone().or_else(|| a.recipe.recipe.portable_exe.clone()).or_else(|| a.recipe.recipe.target.as_ref().map(|t| t.kind.title().to_string()));
+    item.installer = a
+        .recipe
+        .recipe
+        .installer
+        .clone()
+        .or_else(|| a.recipe.recipe.portable_exe.clone())
+        .or_else(|| a.recipe.recipe.target.as_ref().map(|t| t.kind.title().to_string()));
     if let Some(block) = a.recipe.build.blocked() {
         item.status = status::BLOCKED.into();
         item.reason = Some(format!("Опасный файл «{}»: {}", block.file, block.reason));
         item.log(at, "Не импортируется: опасный файл");
+        return item;
+    }
+    if a.archive.as_ref().is_some_and(|s| s.complete && s.files == 0 && !s.encrypted) {
+        item.status = status::BLOCKED.into();
+        item.reason = Some("Архив пуст: файлов плагина или скрипта нет. Карточка не создана.".into());
+        item.log(at, "Не импортируется: пустой архив");
         return item;
     }
     if a.unsafe_paths {
@@ -599,8 +615,11 @@ pub async fn verify_cycle(state: &Shared) {
         // Проверенный SHA-256 — в файлы версии каталога (тот же документ и размер)
         if record.ok {
             if let (Some(card), Some(pkg)) = (item.card_id.clone(), item.package_id.clone()) {
-                let hashes: Vec<(i64, i64, String)> =
-                    record.files.iter().filter_map(|v| item.files.iter().find(|f| f.name == v.name).map(|f| (f.document_id, f.size_bytes, v.sha256.clone()))).collect();
+                let hashes: Vec<(i64, i64, String)> = record
+                    .files
+                    .iter()
+                    .filter_map(|v| item.files.iter().find(|f| f.name == v.name).map(|f| (f.document_id, f.size_bytes, v.sha256.clone())))
+                    .collect();
                 let _ = state
                     .catalog
                     .update_catalog(move |c| {

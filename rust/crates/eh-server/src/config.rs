@@ -41,7 +41,6 @@ pub struct ServerConfig {
     pub admin_allowed_networks: Vec<String>,
     pub owner_session_hours: i64,
     pub owner_requires_device: bool,
-    pub step_up_privileged: bool,
     pub behind_proxy: bool,
     pub trusted_proxies: Vec<String>,
     pub rate_limit_per_minute: u32,
@@ -73,6 +72,9 @@ pub struct ServerConfig {
     pub emoji_file: Option<PathBuf>,
     /// Ссылка «Скачать Editor Helper» в меню бота (кнопки нет, если не задана).
     pub download_url: Option<String>,
+    /// Папка публичного статуса работ (EDITORHELPER_STATUS_DIR): её отдаёт nginx, статус
+    /// виден и при остановленном сервере. None — только /api/v1/status.
+    pub status_dir: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -107,7 +109,6 @@ impl Default for ServerConfig {
             admin_allowed_networks: vec![],
             owner_session_hours: 4,
             owner_requires_device: true,
-            step_up_privileged: true,
             behind_proxy: false,
             trusted_proxies: vec!["127.0.0.0/8".into(), "::1/128".into()],
             rate_limit_per_minute: 120,
@@ -126,6 +127,7 @@ impl Default for ServerConfig {
             custom_emoji: "auto".into(),
             emoji_file: None,
             download_url: None,
+            status_dir: None,
         }
     }
 }
@@ -285,9 +287,6 @@ impl ServerConfig {
         if let Some(v) = env_bool("EDITORHELPER_OWNER_REQUIRE_DEVICE") {
             c.owner_requires_device = v;
         }
-        if let Some(v) = env_bool("EDITORHELPER_STEPUP_PRIVILEGED") {
-            c.step_up_privileged = v;
-        }
         c.behind_proxy = env_bool("EDITORHELPER_BEHIND_PROXY").unwrap_or(false);
         if let Some(v)=env("EDITORHELPER_TRUSTED_PROXIES") {
             c.trusted_proxies=v.split(',').map(str::trim).filter(|s|!s.is_empty()).map(str::to_string).collect();
@@ -315,6 +314,7 @@ impl ServerConfig {
             c.poll_timeout_seconds = v;
         }
         c.files_channel = clean_secret(env("TELEGRAM_FILES_CHANNEL_ID"));
+        c.status_dir = env("EDITORHELPER_STATUS_DIR").filter(|v| !v.trim().is_empty()).map(|v| absolute(Path::new(v.trim())));
         c.policy_key_file = env("EDITORHELPER_POLICY_KEY_FILE").filter(|v| !v.trim().is_empty()).map(|v| absolute(Path::new(v.trim())));
         c.trust_any_policy_key = c.is_development && env_bool("EDITORHELPER_TRUST_ANY_POLICY_KEY").unwrap_or(false);
         if let Some(v) = env("TELEGRAM_CUSTOM_EMOJI").filter(|v| !v.trim().is_empty()) {

@@ -100,6 +100,26 @@ fn index_of_token(text: &[char], token: &[char], from: usize) -> Option<usize> {
     None
 }
 
+/// Ссылка на сообщение Telegram (пост с файлом в хранилище): `t.me/c/<канал>/<номер>` или
+/// `t.me/<канал>/<номер>`. Ссылка на сам канал или чат разработчика такой не считается.
+pub fn is_storage_link(url: &str) -> bool {
+    let rest = url.trim().split_once("://").map(|(_, r)| r).unwrap_or(url.trim());
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    if !matches!(host, "t.me" | "telegram.me" | "telegram.dog") {
+        return false;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let number = |p: &&str| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit());
+    match parts.as_slice() {
+        ["c", channel, message, ..] => number(channel) && number(message),
+        [_, message] | [_, _, message] => number(message),
+        _ => false,
+    }
+}
+
 /// Есть ли в тексте фраза целиком (не кусок другого слова или числа).
 pub fn contains_whole(text: &str, phrase: &str) -> bool {
     let t: Vec<char> = text.chars().collect();

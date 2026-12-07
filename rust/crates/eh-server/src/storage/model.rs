@@ -45,7 +45,7 @@ pub struct ResourceRecord {
     pub is_featured: bool,
     pub is_free: bool,
     pub checksum: Option<String>,
-    /// draft, published, scheduled, hidden. В публичный каталог попадает только published.
+    /// draft, published, private (только Owner), scheduled, hidden.
     pub status: String,
     #[serde(with = "crate::time::opt_json")]
     pub scheduled_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -60,8 +60,51 @@ pub struct ResourceRecord {
     pub extra_packages: Vec<InstallPackage>,
     pub banner: Option<FileSourceRef>,
     pub note: Option<String>,
+    /// Английские тексты карточки; основные поля — на языке владельца (русский).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub en: Option<ResourceTexts>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// Тексты карточки на втором языке. Пустое поле — перевода нет.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ResourceTexts {
+    #[serde(deserialize_with = "null_default")]
+    pub description: String,
+    pub long_description: Option<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub category: String,
+    pub author: Option<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub tags: Vec<String>,
+    /// Поля, перевод которых вписал владелец: автоматически они не заменяются.
+    #[serde(deserialize_with = "null_default", skip_serializing_if = "OwnerMarks::is_empty")]
+    pub owner: OwnerMarks,
+}
+
+/// Отпечаток русского текста поля на момент, когда владелец вписал перевод: текст
+/// изменился — перевод устарел.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OwnerMarks {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long_description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<String>,
+}
+
+impl OwnerMarks {
+    pub fn is_empty(&self) -> bool {
+        *self == OwnerMarks::default()
+    }
 }
 
 impl Default for ResourceRecord {
@@ -97,12 +140,17 @@ impl Default for ResourceRecord {
             extra_packages: vec![],
             banner: None,
             note: None,
+            en: None,
             extra: Map::new(),
         }
     }
 }
 
 impl ResourceRecord {
+    pub fn visible_in_catalog(&self, owner: bool) -> bool {
+        self.status == "published" || (owner && self.status == "private")
+    }
+
     /// Все пакеты карточки: основной и дополнительные.
     pub fn all_packages(&self) -> Vec<&InstallPackage> {
         match &self.package {
@@ -126,6 +174,9 @@ pub struct ResourceLink {
     pub label: String,
     #[serde(deserialize_with = "null_default")]
     pub url: String,
+    /// Подпись на английском.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label_en: Option<String>,
 }
 
 /// Ссылка на файл: telegram (документ в канале), http (внешняя ссылка), local (файл сервера).

@@ -42,6 +42,8 @@ use crate::platform::signature::SignatureState;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallStage {
     Preparing,
+    /// Ждёт своей очереди: скачивания, установки или другой задачи.
+    Queued,
     Downloading,
     Verifying,
     Extracting,
@@ -85,8 +87,7 @@ pub struct InstallOutcome {
     pub detection: Option<DetectionResult>,
     /// Установщик завершился, но подтвердить установку нечем.
     pub unconfirmed: bool,
-    /// Папка с файлами для ручной установки (или куда поставлена portable-версия);
-    /// у ручного удаления — резервная копия.
+    /// Папка с файлами для ручной установки (или куда поставлена portable-версия).
     pub folder: Option<PathBuf>,
     /// Удаление: деинсталлятор программы не справился — можно предложить ручное.
     pub fallback: bool,
@@ -196,6 +197,8 @@ pub struct InstallContext {
     /// Что поставлено через Editor Helper (для удаления)
     pub ledger: Arc<Ledger>,
     pub uninstall: UninstallHooks,
+    /// Очередь: одна загрузка и одна установка за раз
+    pub queue: crate::install::queue::Queue,
 }
 
 fn env_dir(var: &str) -> PathBuf {
@@ -212,6 +215,7 @@ impl InstallContext {
             access: None,
             ledger,
             uninstall: UninstallHooks::default(),
+            queue: Default::default(),
             root,
             downloader,
             detection,
@@ -311,6 +315,22 @@ fn cancelled(progress: &Progress) -> InstallOutcome {
     cancelled_with(progress, t("Отменено. Скачанное сохранено: повторный запуск продолжит с места остановки.", "Cancelled. The download is kept: starting again continues where it stopped."))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueuedFor {
+    Download,
+    Install,
+    Uninstall,
+}
+
+/// Подпись ожидания в очереди; `ahead` — сколько задач впереди.
+pub fn queued_text(what: QueuedFor, ahead: usize) -> String {
+    match what {
+        QueuedFor::Download => tf!("В очереди на скачивание (впереди: {ahead})", "Queued for download ({ahead} ahead)"),
+        QueuedFor::Install => tf!("Скачано. В очереди на установку (впереди: {ahead})", "Downloaded. Queued for installation ({ahead} ahead)"),
+        QueuedFor::Uninstall => tf!("В очереди на удаление (впереди: {ahead})", "Queued for removal ({ahead} ahead)"),
+    }
+}
+
 fn format_size(b: i64) -> String {
     crate::format::file_size(b)
 }
@@ -337,7 +357,7 @@ pub async fn install(ctx: &InstallContext, resource: &Resource, progress: Progre
 
     // ---------- проверка безопасности до скачивания
     if let Some(block) = package.build.as_ref().and_then(|b| b.findings.iter().find(|f| f.severity == Severity::Block)) {
-        return fail(&progress, tf!("Автоматическая установка заблокирована: «{}» — {}", "Automatic installation is blocked: “{}” — {}", block.file, block.reason));
+        return fail(&progress, tf!("Автоматическая установка заблокирована: «{}» — {}", "Automatic installation is blocked: “{}” — {}", block.file, crate::remote_text::localize(&block.reason)));
     }
     let files = wanted_files(&package);
     if files.is_empty() {
@@ -368,11 +388,19 @@ pub async fn install(ctx: &InstallContext, resource: &Resource, progress: Progre
         cancel,
     };
 
-    // ---------- получение файлов и проверка
-    if let Err(out) = job.download(&files).await {
-        return out;
+    // ---------- получение файлов и проверка: одна загрузка за раз
+    {
+        let pr = job.progress.clone();
+        let wait = move |ahead: usize| pr(InstallStatus::new(InstallStage::Queued, queued_text(QueuedFor::Download, ahead)));
+        let Some(_pass) = ctx.queue.downloads.enter(&resource.id, &job.cancel, &wait).await else { return cancelled(&job.progress) };
+        if let Err(out) = job.download(&files).await {
+            return out;
+        }
     }
-    // ---------- распаковка
+    // ---------- распаковка и установка: одна за раз, загрузка следующей задачи уже идёт
+    let pr = job.progress.clone();
+    let wait = move |ahead: usize| pr(InstallStatus::new(InstallStage::Queued, queued_text(QueuedFor::Install, ahead)));
+    let Some(_pass) = ctx.queue.installs.enter(&resource.id, &job.cancel, &wait).await else { return cancelled(&job.progress) };
     if let Err(out) = job.extract().await {
         return out;
     }
@@ -590,7 +618,7 @@ impl Job<'_> {
         let path = installer.to_path_buf();
         let (size, sha256) = tokio::task::spawn_blocking(move || crate::install::hash::sha256_file(&path)).await.ok().flatten().unwrap_or((0, String::new()));
         let warnings: Vec<String> =
-            self.package.build.as_ref().map(|b| b.findings.iter().map(|f| format!("«{}»: {}", f.file, f.reason)).collect()).unwrap_or_default();
+            self.package.build.as_ref().map(|b| b.findings.iter().map(|f| format!("«{}»: {}", f.file, crate::remote_text::localize(&f.reason))).collect()).unwrap_or_default();
         let files = wanted_files(&self.package);
         let mut request = LaunchRequest {
             installer: installer.to_path_buf(),

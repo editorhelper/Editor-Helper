@@ -12,6 +12,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::cancel::CancelFlag;
 use crate::model::Resource;
+use crate::tf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChecksumStatus {
@@ -38,7 +39,7 @@ pub fn safe_file_name(name: &str) -> Result<String, String> {
     let clean: String = last.chars().map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c }).collect();
     let clean = clean.trim().trim_end_matches('.').to_string();
     if clean.is_empty() || clean == "." || clean == ".." {
-        return Err("The server returned an invalid file name for this resource.".into());
+        return Err(t("Сервер вернул недопустимое имя файла для этого ресурса.", "The server returned an invalid file name for this resource.").into());
     }
     Ok(clean)
 }
@@ -55,7 +56,12 @@ pub fn verify_checksum(path: &Path, expected: Option<&str>) -> Result<ChecksumSt
         "sha256" => hex::encode(sha2::Sha256::digest(&data)),
         "sha1" => hex::encode(sha1::Sha1::digest(&data)),
         "md5" => hex::encode(md5::Md5::digest(&data)),
-        other => return Err(format!("Checksum algorithm \"{other}\" is not supported. Use sha256, sha1 or md5.")),
+        other => {
+            return Err(tf!(
+                "Алгоритм контрольной суммы «{other}» не поддерживается. Подходят sha256, sha1 и md5.",
+                "Checksum algorithm “{other}” is not supported. Use sha256, sha1 or md5."
+            ))
+        }
     };
     Ok(if actual == value { ChecksumStatus::Verified } else { ChecksumStatus::Mismatch })
 }
@@ -68,8 +74,11 @@ pub async fn download(
     authorize: &(dyn Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder + Sync),
     cancel: &CancelFlag,
 ) -> Result<FileDownloadResult, String> {
-    let url =
-        resource.download_url.clone().filter(|u| !u.trim().is_empty()).ok_or_else(|| format!("\"{}\" has no download source configured.", resource.title))?;
+    let url = resource
+        .download_url
+        .clone()
+        .filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| tf!("У «{}» не задан источник скачивания.", "“{}” has no download source configured.", resource.title))?;
     let name = safe_file_name(resource.file_name.as_deref().filter(|n| !n.trim().is_empty()).unwrap_or(&format!("{}.zip", resource.slug)))?;
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let destination = folder.join(&name);
@@ -81,12 +90,20 @@ pub async fn download(
     }
     let is_local = !url.to_lowercase().starts_with("http");
     if !is_local && !crate::session::is_secure_url(&url) {
-        return Err("The download link is not HTTPS, so it was not opened. Ask the publisher for a secure link.".into());
+        return Err(t(
+            "Ссылка на скачивание не HTTPS, поэтому она не открыта. Попросите у автора защищённую ссылку.",
+            "The download link is not HTTPS, so it was not opened. Ask the publisher for a secure link.",
+        )
+        .into());
     }
     if is_local {
         let source = crate::paths::root().join(&url);
         if !source.is_file() {
-            return Err(format!("Source file not found:\n{}\n\nMake sure the Data folder is next to EditorHelper.exe.", source.display()));
+            return Err(tf!(
+                "Файл источника не найден:\n{}\n\nПроверьте, что папка Data лежит рядом с EditorHelper.exe.",
+                "Source file not found:\n{}\n\nMake sure the Data folder is next to EditorHelper.exe.",
+                source.display()
+            ));
         }
         progress(0, 0);
         std::fs::copy(&source, &destination).map_err(|e| e.to_string())?;
@@ -111,7 +128,11 @@ pub async fn download(
     let status = verify_checksum(&destination, resource.checksum.as_deref())?;
     if status == ChecksumStatus::Mismatch {
         let _ = std::fs::remove_file(&destination);
-        return Err("The downloaded file does not match the expected checksum and was removed. The source may have changed or the file is corrupted.".into());
+        return Err(t(
+            "Скачанный файл не совпал с контрольной суммой и удалён. Возможно, источник изменился или файл повреждён.",
+            "The downloaded file does not match the expected checksum and was removed. The source may have changed or the file is corrupted.",
+        )
+        .into());
     }
     Ok(FileDownloadResult { file_path: destination, checksum: status, was_skipped: false })
 }
@@ -148,7 +169,7 @@ async fn http_download(
     file.flush().await.map_err(|e| e.to_string())?;
     if total > 0 && received != total {
         let _ = std::fs::remove_file(destination);
-        return Err(format!("The download stopped early: received {received} of {total} bytes."));
+        return Err(tf!("Скачивание оборвалось: получено {received} из {total} байт.", "The download stopped early: received {received} of {total} bytes."));
     }
     Ok(())
 }

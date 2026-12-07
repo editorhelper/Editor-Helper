@@ -113,7 +113,12 @@ impl App {
                     super::settings::check_updates(self, true);
                 }
             }
-            Target::Installed => self.load_page(Page::Installed),
+            // раздела «Установлено» больше нет: весь каталог с флажком «Установленные»
+            Target::Installed => {
+                self.installed.borrow_mut().only = true;
+                self.ui().set_catalog_installed_only(true);
+                self.load_page(Page::All);
+            }
             Target::Resource(id) => {
                 if self.resources.borrow().as_ref().is_some_and(|rs| rs.iter().any(|r| r.id == id)) {
                     self.open_resource(&id);

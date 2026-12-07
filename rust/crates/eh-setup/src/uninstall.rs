@@ -3,6 +3,7 @@
 //! (их пишет приложение для уведомлений). Свои файлы пользователя в папке
 //! приложения и его данные в %LOCALAPPDATA%\EditorHelper не трогаются.
 
+use eh_shared::lang::t;
 use std::path::{Path, PathBuf};
 
 use crate::engine::{self, Progress, UNINSTALLER_NAME};
@@ -69,23 +70,23 @@ impl Uninstaller {
         let report = |percent: i32, stage: &str| progress(Progress { percent, stage: Some(stage.into()), file: None });
         let mut result = UninstallResult::default();
 
-        report(-1, "Завершение приложения…");
+        report(-1, t("Завершение приложения…", "Closing the app…"));
         if let (Some(f), true) = (folder, self.o.close_running_app) {
             sys::close_running_app(&f.join("EditorHelper.exe"), 4000);
         }
         if let Some(f) = folder {
-            report(-1, "Удаление файлов…");
+            report(-1, t("Удаление файлов…", "Removing files…"));
             delete_app_files(f, &report, &mut result);
         }
         if self.o.remove_shortcuts {
-            report(-1, "Удаление ярлыков…");
+            report(-1, t("Удаление ярлыков…", "Removing shortcuts…"));
             let desktop = self.o.desktop_dir.clone().unwrap_or_else(sys::desktop_dir);
             let menu = self.o.start_menu_dir.clone().unwrap_or_else(sys::programs_dir);
             delete_shortcuts(&desktop, &menu);
         }
         // Запись убираем последней и только если файлы ушли: иначе программа пропала бы
         // из списка, оставив на диске то, что не стёрлось
-        report(100, "Удаление записи из списка программ…");
+        report(100, t("Удаление записи из списка программ…", "Removing the entry from the list of programs…"));
         if result.failed.is_empty() {
             sys::delete_registration(&self.o.registry_key);
             if let Some(f) = folder {
@@ -120,7 +121,7 @@ fn delete_app_files(folder: &Path, report: &dyn Fn(i32, &str), result: &mut Unin
                 Err(_) => result.failed.push(file.clone()),
             }
         }
-        report(((i + 1) * 100 / total) as i32, "Удаление файлов…");
+        report(((i + 1) * 100 / total) as i32, t("Удаление файлов…", "Removing files…"));
     }
     // Остатки прерванной установки
     engine::finish_cleanup(folder);

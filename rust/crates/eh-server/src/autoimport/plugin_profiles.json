@@ -1,0 +1,522 @@
+[
+  {
+    "title": "Boris FX Continuum",
+    "aliases": [
+      "BCC Countiniuum",
+      "BCC Continuum",
+      "Continuum"
+    ],
+    "author": "Boris FX",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "continuum",
+    "short": "Набор эффектов для композитинга, обработки изображения и оформления титров.",
+    "details": "Continuum объединяет инструменты для цветокоррекции, кеинга, стилизации и переходов. Подходит для монтажа и композитинга, когда нужен большой набор эффектов в одном пакете.",
+    "features": [
+      "Коррекция цвета и обработка изображения.",
+      "Кеинг и маскирование.",
+      "Стилизация, титры и переходы."
+    ],
+    "compatibility": "В канале — сборка 2024 для Adobe. Совместимость с более новыми редакторами нужно проверить отдельно.",
+    "instructions": "Закройте редактор, распакуйте ZIP и вложенный RAR. Запустите установщик Continuum для Adobe и выберите нужные редакторы. После установки перезапустите редактор.",
+    "sources": [
+      "https://borisfx.com/products/continuum/",
+      "https://borisfx.com/products/continuum/supported-hosts/"
+    ]
+  },
+  {
+    "title": "AfterCodecs",
+    "aliases": [],
+    "author": "Autokroma",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "aftercodecs",
+    "short": "Экспорт в H.264, H.265, ProRes и HAP прямо из приложений Adobe.",
+    "details": "AfterCodecs добавляет форматы вывода и настройки сжатия в After Effects, Premiere Pro и Media Encoder. В After Effects позволяет кодировать видео непосредственно из очереди рендера.",
+    "features": [
+      "Экспорт H.264 и H.265.",
+      "Кодирование ProRes и HAP.",
+      "Настройка качества и размера выходного файла."
+    ],
+    "compatibility": "Пакет 1.10.15 содержит модули для After Effects, Premiere Pro и Media Encoder под Windows. Требования текущей версии на сайте не подтверждают работу этой сборки в Adobe 2026.",
+    "instructions": "Распакуйте ZIP и AfterCodecs.rar. Закройте приложения Adobe и запустите AfterCodecs v1.10.15 Installer.exe. Не запускайте отдельные служебные EXE вместо установщика.",
+    "sources": [
+      "https://www.autokroma.com/AfterCodecs"
+    ]
+  },
+  {
+    "title": "AutoSway",
+    "aliases": [],
+    "author": "ada scripts",
+    "kind": "Script",
+    "application": "After Effects",
+    "iconKey": "autosway",
+    "short": "Плавное покачивание слоёв и Puppet Pins с общей настройкой движения.",
+    "details": "AutoSway помогает анимировать волосы, верёвки, растения и цепочки слоёв. Настраивает колебания через управляющий слой; готовое движение можно запечь в ключевые кадры.",
+    "features": [
+      "Режим Puppet Pin и связки слоёв.",
+      "Колебания в 2D и 3D.",
+      "Затухание, Bake и Unbake."
+    ],
+    "compatibility": "Для After Effects. Вложенная папка обозначена как v1.92 и также содержит отдельный скрипт 1.91; его не следует устанавливать вместо основного.",
+    "instructions": "Распакуйте оба архива. Скопируйте AutoSway.jsxbin и всю папку AutoSway_ffx в Support Files\\Scripts\\ScriptUI Panels выбранного After Effects. Перезапустите AE и откройте AutoSway через Window. Разрешение на запись файлов включайте в настройках скриптов, если оно требуется панели.",
+    "sources": [
+      "https://aescripts.com/autosway/"
+    ]
+  },
+  {
+    "title": "Ballpoint",
+    "aliases": [
+      "BallPoint"
+    ],
+    "author": "Pixel Sorter Studio",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "ballpoint",
+    "short": "Стилизация видео под рисунок шариковой ручкой.",
+    "details": "Ballpoint превращает изображение в штриховой рисунок. Подходит для рисованных переходов, иллюстративных вставок и стилизации видео без покадровой прорисовки.",
+    "features": [
+      "Штриховая обработка изображения.",
+      "Настройка вида рисунка.",
+      "Применение к видео и графике."
+    ],
+    "compatibility": "В архиве находится Windows-модуль BallPoint.aex для After Effects. Наличие версий для других редакторов у разработчика не означает, что они включены в этот файл.",
+    "instructions": "Распакуйте ZIP и Ballpoint.rar. Скопируйте BallPoint.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите редактор.",
+    "sources": [
+      "https://www.pixelsorter.studio/support/docs/ballpoint",
+      "https://aescripts.com/ballpoint/"
+    ]
+  },
+  {
+    "title": "Bevelizer",
+    "aliases": [],
+    "author": "Dragoy",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "bevelizer",
+    "short": "Объёмные фаски и материалы для текста, логотипов и фигур.",
+    "details": "Bevelizer строит фаску по прозрачности, яркости или карте высот. Позволяет менять профиль края и материал поверхности, чтобы придать плоской графике объёмный вид.",
+    "features": [
+      "Источники Alpha, Luma и Height Map.",
+      "Настройка размера и профиля фаски.",
+      "Материалы на основе Matcap."
+    ],
+    "compatibility": "Windows-модуль для After Effects. GPU-возможности и поддержку конкретной версии AE сверяйте со страницей разработчика.",
+    "instructions": "Распакуйте ZIP и Bevelizer.rar. Скопируйте Bevelizer.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите AE.",
+    "sources": [
+      "https://aescripts.com/bevelizer/"
+    ]
+  },
+  {
+    "title": "Crossphere Bokeh",
+    "aliases": [
+      "Bokeh"
+    ],
+    "author": "CROSSPHERE .Koizumi",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "crossphere-bokeh",
+    "short": "Размытие объектива с управлением формой боке и глубиной резкости.",
+    "details": "Crossphere Bokeh имитирует расфокусировку объектива в After Effects. Форма бликов настраивается параметрами или отдельным слоем; карта глубины помогает распределить резкость по сцене.",
+    "features": [
+      "Параметрическая и пользовательская форма боке.",
+      "Глубина резкости по depth map.",
+      "Настройка ярких бликов и границ размытия."
+    ],
+    "compatibility": "Принадлежность Bokeh.aex к Crossphere подтверждена строками самого модуля. Это плагин After Effects под Windows; номер сборки в имени файла не указан.",
+    "instructions": "Распакуйте ZIP и Bokeh.rar. Поместите Bokeh.aex в Support Files\\Plug-ins выбранного After Effects, затем перезапустите редактор.",
+    "sources": [
+      "https://aescripts.com/crossphere-bokeh/",
+      "https://crossphere1.wordpress.com/"
+    ]
+  },
+  {
+    "title": "CRT Emulator",
+    "aliases": [
+      "EZCO-CRT-EMULATOR",
+      "CRTemulator"
+    ],
+    "author": "EZCO / Happy Editing",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "crt-emulator",
+    "short": "Стилизация изображения под экран старого CRT-телевизора.",
+    "details": "CRT Emulator — инструмент EZCO, ныне Happy Editing, для оформления видео в эстетике электронно-лучевых экранов. В канале находится ZXP-пакет с панелью для After Effects.",
+    "features": [
+      "CRT-стилизация видео.",
+      "Набор готовых вариантов оформления.",
+      "Панель управления в After Effects."
+    ],
+    "compatibility": "В архиве — CRTemulator-AE 8.2.zxp. Метка 8.2 взята из имени пакета; это не подтверждение совместимости с AE 2026.",
+    "instructions": "Распакуйте ZIP и RAR, затем установите CRTemulator-AE 8.2.zxp через доверенный ZXP Installer. Перезапустите After Effects и следуйте вложенному PDF. Автоматическое изменение настроек CEP не выполняется.",
+    "sources": [
+      "https://www.happyediting.co/store/p/crtstylizer",
+      "https://www.happyediting.co/faq"
+    ]
+  },
+  {
+    "title": "ClearPlus",
+    "aliases": [],
+    "author": "vimager",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "clearplus",
+    "short": "Удаление дымки и коррекция тёмного или подводного видео.",
+    "details": "ClearPlus помогает восстановить контраст и цвет в кадрах с дымкой, слабым освещением или подводной съёмкой. Позволяет отдельно корректировать тени, света и общий контраст.",
+    "features": [
+      "Dehaze и баланс белого.",
+      "Коррекция теней и светлых участков.",
+      "Управление контрастом и деталями."
+    ],
+    "compatibility": "В ZIP есть ClearPlus.aex для Windows. Разработчик выпускает плагин для After Effects и Premiere Pro; автоматическое копирование этой карточки настроено для After Effects.",
+    "instructions": "Закройте After Effects и выберите его установленную версию. Editor Helper распакует ZIP и скопирует ClearPlus.aex в Plug-ins. Перезапустите редактор.",
+    "sources": [
+      "https://aescripts.com/clearplus/"
+    ]
+  },
+  {
+    "title": "FilmConvert Nitrate",
+    "aliases": [
+      "Film Convert Nitrate"
+    ],
+    "author": "FilmConvert",
+    "kind": "Plugin",
+    "application": "Premiere Pro",
+    "iconKey": "filmconvert-nitrate",
+    "short": "Плёночный цвет и зерно с учётом камеры и исходного материала.",
+    "details": "FilmConvert Nitrate придаёт цифровому видео характер плёночных эмульсий. Цветовые профили камеры и настройки зерна помогают собрать единый вид кадров при цветокоррекции.",
+    "features": [
+      "Эмуляция плёночных эмульсий.",
+      "Управление зерном в разных диапазонах яркости.",
+      "Профили камер и экспорт LUT."
+    ],
+    "compatibility": "В канале — установщик с маркировкой PP v3.47 для Windows. Поддержку других редакторов нельзя выводить из названия продукта: выберите соответствующую сборку.",
+    "instructions": "Распакуйте ZIP и вложенный RAR. Закройте Premiere Pro и запустите FilmConvert Nitrate PP v3.47 CE.exe. Профили камер при необходимости устанавливаются отдельно средствами FilmConvert.",
+    "sources": [
+      "https://www.filmconvert.com/nitrate",
+      "https://www.filmconvert.com/tutorials?product=nitrate&software=adobe"
+    ]
+  },
+  {
+    "title": "Glitchify",
+    "aliases": [],
+    "author": "Cinema Spice",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "glitchify",
+    "short": "Цифровые сбои и разрушение изображения для переходов и стилизации.",
+    "details": "Glitchify создаёт управляемые цифровые искажения в After Effects. Подходит для коротких акцентов, глитч-переходов и намеренно повреждённой видеографики.",
+    "features": [
+      "Цифровая деградация изображения.",
+      "Настройка характера искажений.",
+      "Работа с видео и графическими слоями."
+    ],
+    "compatibility": "Element Supply Co указывает After Effects CS6+ для продукта. Работа конкретного модуля из канала в современных версиях AE отдельно не проверялась.",
+    "instructions": "Распакуйте ZIP и Glitchify.rar. Поместите Glitchify.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите AE.",
+    "sources": [
+      "https://elementsupply.co/products/glitchify"
+    ]
+  },
+  {
+    "title": "Heat Distortion",
+    "aliases": [
+      "HeatDistortion"
+    ],
+    "author": "Video Copilot",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "heat-distortion",
+    "short": "Колебания воздуха и тепловые искажения для композитинга.",
+    "details": "Heat Distortion добавляет эффект горячего воздуха: дрожание фона над огнём, двигателями или нагретой поверхностью. Интенсивность и рисунок искажения можно подстроить под сцену.",
+    "features": [
+      "Анимированные тепловые искажения.",
+      "Настройка силы и масштаба эффекта.",
+      "Применение к видеослоям в After Effects."
+    ],
+    "compatibility": "Вложенный установщик обозначен как 1.0.31 для Windows. Требуется установленный After Effects.",
+    "instructions": "Распакуйте ZIP и Heat Distortion.rar. Закройте After Effects и запустите HeatDistortionInstaller_1.0.31_Win.exe. Перезапустите AE после завершения установки.",
+    "sources": [
+      "https://www.videocopilot.net/products/heatdistortion/"
+    ]
+  },
+  {
+    "title": "Influx",
+    "aliases": [],
+    "author": "Autokroma",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "influx",
+    "short": "Импорт дополнительных видео- и аудиоформатов в приложения Adobe.",
+    "details": "Influx позволяет открывать форматы, которые штатный импорт Adobe не поддерживает или обрабатывает с ограничениями. Помогает использовать такие файлы без предварительного перекодирования.",
+    "features": [
+      "Дополнительные контейнеры, включая MKV и WebM.",
+      "Импорт видео и аудио через один плагин.",
+      "Работа внутри приложений Adobe."
+    ],
+    "compatibility": "В архиве — Windows-установщик Influx 1.4.2. Набор форматов и редакторов зависит от версии; возможности текущей версии на сайте могут отличаться.",
+    "instructions": "Распакуйте ZIP и Influx v1.4.2.rar. Закройте приложения Adobe, запустите Influx-v1.4.2.exe и выберите нужные редакторы.",
+    "sources": [
+      "https://www.autokroma.com/Influx"
+    ]
+  },
+  {
+    "title": "JPEG Glitch",
+    "aliases": [],
+    "author": "Zaebects / Vadim Smirnov",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "jpeg-glitch",
+    "short": "Глитч-эффекты на основе повреждения JPEG-сжатия.",
+    "details": "JPEG Glitch использует особенности JPEG-кодирования, чтобы создавать характерные блоки, сдвиги и цветовые сбои. Подходит для цифровых переходов и стилизации видеографики.",
+    "features": [
+      "Искажения JPEG-структуры.",
+      "Управление видом цифровых артефактов.",
+      "Применение к видео и статичным изображениям."
+    ],
+    "compatibility": "В канале — JPEG Glitch.aex для After Effects под Windows. Текущая страница продукта также упоминает Premiere Pro; совместимость этой сборки с ним не подтверждена.",
+    "instructions": "Распакуйте ZIP и JPEG Glitch.rar. Скопируйте JPEG Glitch.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите редактор.",
+    "sources": [
+      "https://aescripts.com/jpeg-glitch/"
+    ]
+  },
+  {
+    "title": "Mocha Pro",
+    "aliases": [
+      "BorisFX Mocha Pro",
+      "Boris FX Mocha Pro"
+    ],
+    "author": "Boris FX",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "mocha-pro",
+    "short": "Планарный трекинг, ротоскопинг и подготовка масок для композитинга.",
+    "details": "Mocha Pro отслеживает поверхности и помогает привязывать графику к движению кадра. Используется для замены экранов, масок, стабилизации и удаления объектов.",
+    "features": [
+      "Планарный трекинг и ротоскопинг.",
+      "Стабилизация и удаление объектов.",
+      "Экспорт данных движения и масок."
+    ],
+    "compatibility": "Архив содержит Mocha Pro 2024 Adobe v11.0 для Windows. Это Adobe-версия, а не пакет OFX или отдельное приложение.",
+    "instructions": "Распакуйте ZIP и BorisFX Mocha Pro 2024.rar. Закройте приложения Adobe и запустите вложенный установщик Adobe v11.0. Перезапустите редактор.",
+    "sources": [
+      "https://borisfx.com/products/mocha-pro/",
+      "https://borisfx.com/products/mocha-pro/supported-hosts/"
+    ]
+  },
+  {
+    "title": "Newton",
+    "aliases": [
+      "Newton 4"
+    ],
+    "author": "Motion Boutique",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "newton",
+    "short": "Двухмерная физика: столкновения, гравитация и соединения слоёв.",
+    "details": "Newton превращает слои композиции в физические объекты. Помогает создавать падения, столкновения и связанные конструкции, а результат симуляции переносится в анимацию After Effects.",
+    "features": [
+      "Симуляция 2D-физики.",
+      "Физические свойства объектов и соединения.",
+      "Перенос рассчитанного движения в композицию."
+    ],
+    "compatibility": "В канале — пакет Newton 4.0 для Windows. Внутри также находятся вспомогательные JSX-скрипты и отдельные данные Motion Boutique.",
+    "instructions": "Распакуйте ZIP и Newton.rar. Скопируйте целиком папку Newton в Support Files\\Plug-ins выбранного After Effects. Перезапустите AE, создайте композицию со слоями и откройте Newton 4 через меню Composition. Не переносите один AEX без остальных файлов папки.",
+    "sources": [
+      "https://aescripts.com/newton/"
+    ]
+  },
+  {
+    "title": "Optical Flares",
+    "aliases": [
+      "OpticalFlares"
+    ],
+    "author": "Video Copilot",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "optical-flares",
+    "short": "Конструктор линзовых бликов с привязкой к источникам света AE.",
+    "details": "Optical Flares позволяет собирать и анимировать оптические блики. Подходит для световых акцентов в композитинге, титрах и рекламе; содержит редактор элементов блика и библиотеку пресетов.",
+    "features": [
+      "Составные линзовые блики.",
+      "Привязка к 3D-свету After Effects.",
+      "Редактор и библиотека пресетов."
+    ],
+    "compatibility": "Вложенный установщик обозначен как 1.3.8 (168), Windows. Для работы нужен After Effects.",
+    "instructions": "Распакуйте ZIP и Optical Flares.rar. Закройте After Effects и запустите OpticalFlares_1.3.8 (168).exe. Дополнительные пресеты устанавливаются отдельно по инструкции пакета.",
+    "sources": [
+      "https://www.videocopilot.net/products/opticalflares/"
+    ]
+  },
+  {
+    "title": "Omino Suite",
+    "aliases": [
+      "Omino"
+    ],
+    "author": "David Van Brink / omino",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "omino-suite",
+    "short": "Набор эффектов для растровой стилизации и деформации изображения.",
+    "details": "Omino Suite включает небольшие специализированные эффекты для экспериментальной графики. В пакете есть halftone, kaleidoscope, snake, diffusion и другие модули.",
+    "features": [
+      "Растр и геометрические узоры.",
+      "Калейдоскоп и деформации.",
+      "Несколько независимых AEX-модулей."
+    ],
+    "compatibility": "В канале — старые Windows AEX-модули. Автор отдельно предупреждает, что старая Windows-сборка может работать, но не гарантирует поддержку современных AE.",
+    "instructions": "Распакуйте ZIP и Omino.rar. Скопируйте нужные AEX-модули из папки Omino в Plug-ins After Effects и перезапустите AE. При ошибке загрузки проверьте совместимость старой сборки.",
+    "sources": [
+      "https://omino.com/store/"
+    ]
+  },
+  {
+    "title": "Red Giant Shooter Suite",
+    "aliases": [
+      "Red Giant Shooter",
+      "Shooter Suite"
+    ],
+    "author": "Red Giant / Maxon",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "shooter-suite",
+    "short": "Архивный набор инструментов для подготовки и преобразования видеоматериала.",
+    "details": "Shooter Suite объединял инструменты подготовки съёмочного материала. Этот пакет содержит компоненты Frames, Instant 4K и Offload; состав нельзя приравнивать к современному Red Giant.",
+    "features": [
+      "Frames для работы с чересстрочным материалом.",
+      "Instant 4K для увеличения разрешения.",
+      "Offload для переноса отснятого материала."
+    ],
+    "compatibility": "В канале — Shooter Suite 13.1.15 Legacy для Windows. Поддержка современных Windows и Adobe для этого архива не подтверждена.",
+    "instructions": "Распакуйте внешний и вложенный ZIP. Закройте редакторы и используйте Shooter Suite 13.1.15(Legacy) Installer.exe. Папки packages и Scripts должны оставаться рядом с ним. Служебные BAT и EXE напрямую не запускайте.",
+    "sources": [
+      "https://support.maxon.net/hc/en-us/search?query=Shooter%20Suite",
+      "https://www.awn.com/news/red-giant-announces-major-update-pluraleyes-shooter-suite-130-release"
+    ]
+  },
+  {
+    "title": "PixDither",
+    "aliases": [],
+    "author": "Wunkolo",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "pixdither",
+    "short": "Ограниченные палитры и дизеринг в эстетике старых компьютеров.",
+    "details": "PixDither преобразует цвета изображения в ограниченную палитру и добавляет выбранный алгоритм дизеринга. Помогает стилизовать видео под ретро-графику и пиксельные изображения.",
+    "features": [
+      "Готовые и пользовательские палитры.",
+      "Несколько алгоритмов дизеринга.",
+      "Обработка 8- и 16-битного цвета."
+    ],
+    "compatibility": "Windows AEX для After Effects. Автор перечисляет поддержку до CC 2024; работу этого файла в AE 2025/2026 нужно проверить.",
+    "instructions": "Распакуйте ZIP и PixDither.rar. Поместите PixDither.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите редактор.",
+    "sources": [
+      "https://wunkolo.itch.io/pixdither"
+    ]
+  },
+  {
+    "title": "Polytrace",
+    "aliases": [],
+    "author": "Cinema Spice",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "polytrace",
+    "short": "Преобразование изображения в треугольную low-poly графику.",
+    "details": "Polytrace строит полигональную стилизацию по изображению. Точки масок можно использовать для управления триангуляцией, в том числе в анимации.",
+    "features": [
+      "Алгоритмическая триангуляция.",
+      "Управление точками через маски.",
+      "Анимация low-poly изображения."
+    ],
+    "compatibility": "Издатель указывает After Effects CS6+ для продукта. Версия 1.0.0 подтверждена именем AEX; совместимость старого бинарника с новыми AE отдельно не проверялась.",
+    "instructions": "Распакуйте ZIP и Polytrace.rar. Скопируйте Polytrace_1.0.0.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите AE.",
+    "sources": [
+      "https://elementsupply.co/products/polytrace"
+    ]
+  },
+  {
+    "title": "Signal",
+    "aliases": [],
+    "author": "Zaebects",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "signal",
+    "short": "Аналоговые помехи и искажения телевизионного сигнала.",
+    "details": "Signal моделирует кодирование и декодирование аналогового видео. Создаёт характерные телевизионные шумы, изгибы и нарушения цветового сигнала.",
+    "features": [
+      "Эмуляция аналогового видеосигнала.",
+      "Шумы и деформация изображения.",
+      "Раздельное управление деградацией сигнала."
+    ],
+    "compatibility": "В канале — Signal.aex для After Effects под Windows. Поддержку Premiere Pro, заявленную для актуального продукта, нельзя автоматически переносить на этот бинарник.",
+    "instructions": "Распакуйте ZIP и Signal.rar. Поместите Signal.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите редактор.",
+    "sources": [
+      "https://aescripts.com/signal/"
+    ]
+  },
+  {
+    "title": "Twitch",
+    "aliases": [],
+    "author": "Video Copilot",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "twitch",
+    "short": "Синхронизированные случайные искажения для динамичных видеоэффектов.",
+    "details": "Twitch связывает несколько операторов случайных изменений в один управляемый эффект. Подходит для резких акцентов, дрожания, сдвигов и глитч-переходов.",
+    "features": [
+      "Шесть встроенных операторов.",
+      "Синхронное управление случайными изменениями.",
+      "Стилизация motion graphics и видеослоёв."
+    ],
+    "compatibility": "Windows-модуль для After Effects. Video Copilot прямо указывает отсутствие Multi-Frame Rendering в CC 2022; более новую совместимость этой сборки считать подтверждённой нельзя.",
+    "instructions": "Распакуйте ZIP и Twitch.rar. Скопируйте twitch.aex в Support Files\\Plug-ins выбранного After Effects и перезапустите AE. Лицензия настраивается отдельно средствами разработчика.",
+    "sources": [
+      "https://www.videocopilot.net/products/twitch/"
+    ]
+  },
+  {
+    "title": "Twixtor",
+    "aliases": [
+      "Revision FX Twixtor Pro",
+      "RE:Vision Twixtor"
+    ],
+    "author": "RE:Vision Effects",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "twixtor",
+    "short": "Плавное замедление и изменение скорости видео с расчётом промежуточных кадров.",
+    "details": "Twixtor оценивает движение пикселей и синтезирует промежуточные кадры. Помогает делать slow motion и изменять скорость; сложные перекрытия и смаз могут потребовать дополнительной настройки.",
+    "features": [
+      "Ретайминг на основе optical flow.",
+      "Изменение скорости и частоты кадров.",
+      "Настройка движения для сложных сцен."
+    ],
+    "compatibility": "В архиве — Windows-установщик Twixtor Pro v7.0.3. Возможности Twixtor 8, включая новые модели, к этой версии не относятся.",
+    "instructions": "Распакуйте ZIP и Twixtor.rar. Закройте редактор и запустите Revision FX Twixtor Pro v7.0.3.exe. Выберите поддерживаемый установленный редактор в мастере установки.",
+    "sources": [
+      "https://revisionfx.com/products/twixtor/"
+    ]
+  },
+  {
+    "title": "Magic Bullet Looks",
+    "aliases": [
+      "Magic Bullet Looks 2024"
+    ],
+    "author": "Red Giant / Maxon",
+    "kind": "Plugin",
+    "application": "After Effects",
+    "iconKey": "magic-bullet-looks",
+    "short": "Цветовые образы и стилизация кадра с цепочкой инструментов обработки.",
+    "details": "Magic Bullet Looks помогает собрать цветовой образ из отдельных этапов обработки. Подходит для стилизации, согласования кадров и подготовки собственных пресетов.",
+    "features": [
+      "Готовые образы и пользовательские цепочки.",
+      "Коррекция цвета и тона.",
+      "Оптические и плёночные стилизации."
+    ],
+    "compatibility": "Компонент архива №90 с маркировкой 2024. В этом же ZIP находятся Universe и Trapcode, у которых отдельные карточки.",
+    "instructions": "Распакуйте ZIP №90 и только вложенный архив Magic Bullet Looks 2024.rar. Закройте приложения Adobe и используйте его установщик. Остальные продукты сборного архива устанавливаются отдельно.",
+    "sources": [
+      "https://help.maxon.net/rg/en-us/Content/html/01-MBL-magic-bullet-looks.html",
+      "https://www.maxon.net/en/product-detail/red-giant/color/magicbullet-looks"
+    ]
+  }
+]

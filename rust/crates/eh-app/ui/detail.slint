@@ -133,6 +133,13 @@ export component DetailPage inherits Rectangle {
     // Страница открылась с перелётом обложки из карточки (обложка в шапке пока скрыта)
     property <bool> flown: false;
     init => { root.flown = root.cover-hidden; }
+    // Другую карточку открыли, пока эта страница ещё закрывалась: страница осталась та же,
+    // поэтому место обложки для перелёта сообщается заново
+    in property <int> flight-serial;
+    changed flight-serial => {
+        root.flown = root.cover-hidden;
+        measure.running = true;
+    }
     // Появление после первого кадра (значение из init Slint не анимирует)
     Timer { interval: 1ms; running: true; triggered => { self.running = false; root.shown = true; measure.running = true; } }
     measure := Timer {

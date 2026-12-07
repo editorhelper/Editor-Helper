@@ -51,6 +51,9 @@ const KNOWN: &[&str] = &[
     "kind",
     "thumbnail",
     "downloadUrl",
+    "en",
+    "labelEn",
+    "owner",
     // источник
     "telegramFileId",
     "telegramFileUniqueId",
@@ -134,6 +137,7 @@ const KNOWN: &[&str] = &[
     // состав архива, фильтр файлов версии, отметки автоимпорта в карточке
     "innerFiles",
     "fileFilter",
+    "componentPath",
     "productKey",
     "coverIcon",
     "iconKey",

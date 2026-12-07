@@ -1,8 +1,12 @@
-//! Живой космический фон (перенос Ui/SpaceBackground.cs): три слоя частиц, сеть связей
-//! между близкими частицами, мерцающие звёзды-вспышки, дрейфующие туманности и мягкий
-//! параллакс за курсором. Тот же алгоритм, те же константы и те же сиды случайности.
+//! Живой фон: дрейфующие туманности, лапки (фирменный знак, как на обложках) и мягкий
+//! параллакс за курсором. Лапки живут в трёх слоях глубины: дальние мелкие, тусклые и
+//! медленные, ближние крупнее, ярче, быстрее и с мягким ореолом. Каждая идёт пальцами
+//! вперёд по плавно петляющему курсу, проявляется, живёт полминуты и тает, а потом
+//! появляется в другом месте с новым курсом — одинаковых маршрутов нет. Изредка по фону
+//! проходят тропинки следов.
 //!
-//! Частицы, связи и вспышки рисуются tiny-skia в прозрачный растр размера окна. Туманности
+//! Следы рисуются tiny-skia в прозрачный растр размера окна (или видеокартой, см.
+//! `gpu_background`). Туманности
 //! размыты по природе, поэтому рисуются в маленький растр (1/8), который растягивается
 //! видеокартой. Частота подстраивается: частота монитора, пока окно видно (с фокусом или
 //! без), стоп при сворачивании, в трее и при перетаскивании края; регулятор снижает
@@ -12,18 +16,117 @@ use std::time::{Duration, Instant};
 
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
-#[derive(Clone, Copy)]
-struct Particle {
+/// Лапка фона. Курс плавно качается вокруг базового, положение копится шагами.
+#[derive(Clone, Copy, Debug)]
+struct Wanderer {
+    layer: usize,
+    slot: u32,
+    generation: u32,
     x: f64,
     y: f64,
-    vx: f64,
-    vy: f64,
-    radius: f64,
-    base_opacity: f64,
-    twinkle_phase: f64,
-    twinkle_speed: f64,
+    heading: f64,
+    speed: f64,
+    size: f64,
+    peak: f64,
+    age: f64,
+    life: f64,
+    /// качание курса: размах (рад), частота (рад/с), фаза
+    sway: (f64, f64, f64),
+    /// лёгкое «дыхание» яркости: частота, фаза
+    breath: (f64, f64),
+    /// лишняя после уменьшения окна: дотает и больше не появляется
+    retiring: bool,
+}
+
+/// Слой глубины лапок.
+struct PawLayer {
+    /// логических px² окна на одну лапку и пределы их числа
+    area: f64,
+    count: (usize, usize),
+    size: (f64, f64),
+    peak: (f64, f64),
+    speed: (f64, f64),
     parallax: f64,
-    network: bool,
+    glow: f32,
+}
+
+const PAW_LAYERS: [PawLayer; 3] = [
+    PawLayer { area: 75_000.0, count: (6, 26), size: (6.0, 7.5), peak: (0.16, 0.24), speed: (3.0, 6.0), parallax: 0.25, glow: 0.0 },
+    PawLayer { area: 140_000.0, count: (3, 14), size: (8.5, 10.0), peak: (0.26, 0.36), speed: (7.0, 12.0), parallax: 0.6, glow: 0.6 },
+    PawLayer { area: 300_000.0, count: (2, 7), size: (11.5, 14.0), peak: (0.38, 0.48), speed: (12.0, 19.0), parallax: 1.0, glow: 1.0 },
+];
+const PAW_LIFE_RANGE: (f64, f64) = (16.0, 30.0);
+const PAW_FADE_IN: f64 = 2.8;
+const PAW_FADE_OUT: f64 = 3.2;
+/// Ушла за край дальше этого — появляется заново
+const PAW_MARGIN: f64 = 40.0;
+
+/// Ореол: радиус в единицах `PAW_PARTS` и яркость относительно лапки
+pub const GLOW_RADIUS: f32 = 1.6;
+pub const GLOW_ALPHA: f32 = 0.55;
+
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Wanderer {
+    /// Новая лапка слоя; `scatter` — сразу в середине жизни (первый кадр без общего проявления).
+    fn spawn(layer: usize, slot: u32, generation: u32, (w, h): (f64, f64), scatter: bool) -> Wanderer {
+        let seed = 7_331_i32.wrapping_add((slot as i32).wrapping_mul(7919)).wrapping_add((generation as i32).wrapping_mul(104_729));
+        let mut r = NetRandom::new(seed);
+        let l = &PAW_LAYERS[layer];
+        let span = |r: &mut NetRandom, (a, b): (f64, f64)| a + r.next_double() * (b - a);
+        let tau = std::f64::consts::TAU;
+        let life = span(&mut r, PAW_LIFE_RANGE);
+        Wanderer {
+            layer,
+            slot,
+            generation,
+            x: r.next_double() * w,
+            y: r.next_double() * h,
+            heading: r.next_double() * tau,
+            speed: span(&mut r, l.speed),
+            size: span(&mut r, l.size),
+            peak: span(&mut r, l.peak),
+            age: if scatter { r.next_double() * life } else { 0.0 },
+            life,
+            sway: (span(&mut r, (0.25, 0.6)), span(&mut r, (0.15, 0.45)), r.next_double() * tau),
+            breath: (span(&mut r, (0.4, 0.9)), r.next_double() * tau),
+            retiring: false,
+        }
+    }
+
+    /// Плавно тает за PAW_FADE_OUT (или быстрее, если уже тает).
+    fn retire(&mut self) {
+        self.retiring = true;
+        self.life = self.life.min(self.age + PAW_FADE_OUT);
+    }
+
+    fn course(&self) -> f64 {
+        self.heading + self.sway.0 * (self.age * self.sway.1 + self.sway.2).sin()
+    }
+
+    fn opacity(&self) -> f64 {
+        let breath = 0.9 + 0.1 * (self.age * self.breath.0 + self.breath.1).sin();
+        self.peak * smooth(self.age / PAW_FADE_IN) * smooth((self.life - self.age) / PAW_FADE_OUT) * breath
+    }
+
+    /// Шаг; false — лапка ушла насовсем.
+    fn advance(&mut self, dt: f64, (w, h): (f64, f64)) -> bool {
+        self.age += dt;
+        let c = self.course();
+        self.x += c.sin() * self.speed * dt;
+        self.y -= c.cos() * self.speed * dt;
+        let outside = self.x < -PAW_MARGIN || self.y < -PAW_MARGIN || self.x > w + PAW_MARGIN || self.y > h + PAW_MARGIN;
+        if self.age >= self.life || outside {
+            if self.retiring {
+                return false;
+            }
+            *self = Wanderer::spawn(self.layer, self.slot, self.generation + 1, (w, h), false);
+        }
+        true
+    }
 }
 
 struct Nebula {
@@ -38,19 +141,22 @@ struct Nebula {
     alpha: f64,
 }
 
-struct Sparkle {
-    x: f64,
-    y: f64,
-    size: f64,
-    phase: f64,
-    speed: f64,
-    parallax: f64,
-}
-
-const NETWORK_LIMIT: usize = 64;
-const LINK_DISTANCE: f64 = 118.0;
-const MAX_LINKS_PER_FRAME: usize = 150;
 const NEBULA_SCALE: f64 = 8.0;
+
+// Тропинки следов: две дорожки со сдвигом в полпериода, каждая раз в TRAIL_PERIOD с проходит по фону
+// TRAIL_STEPS шагами; шаг проступает за PAW_IN, держится и гаснет к PAW_LIFE.
+const TRAIL_LANES: [f64; 2] = [2.5, 14.5];
+const TRAIL_PERIOD: f64 = 24.0;
+const TRAIL_STEPS: usize = 7;
+const STEP_EVERY: f64 = 0.62;
+const PAW_IN: f64 = 0.3;
+const PAW_HOLD: f64 = 1.3;
+const PAW_LIFE: f64 = 4.2;
+/// Размер следа: логических px на единицу `eh_cover::PAW_PARTS` (след ~13 px в длину)
+const PAW_UNIT: f64 = 10.5;
+const PAW_STRIDE: f64 = 32.0;
+const PAW_PEAK: f64 = 0.36;
+const TRAIL_GLOW: f32 = 0.6;
 
 /// System.Random .NET с тем же алгоритмом (Knuth subtractive), чтобы звёздное небо
 /// совпадало с C#-версией при том же размере окна.
@@ -115,9 +221,9 @@ impl NetRandom {
 }
 
 pub struct SpaceBackground {
-    particles: Vec<Particle>,
+    paws: Vec<Wanderer>,
+    next_slot: u32,
     nebulas: Vec<Nebula>,
-    sparkles: Vec<Sparkle>,
     width: u32,
     height: u32,
     scale: f32,
@@ -153,9 +259,9 @@ impl Default for SpaceBackground {
 impl SpaceBackground {
     pub fn new() -> SpaceBackground {
         SpaceBackground {
-            particles: vec![],
+            paws: vec![],
+            next_slot: 0,
             nebulas: vec![],
-            sparkles: vec![],
             width: 0,
             height: 0,
             scale: 1.0,
@@ -174,18 +280,18 @@ impl SpaceBackground {
         }
     }
 
-    /// Логический размер (px без масштаба) и масштаб экрана. Новый размер — новое небо.
+    /// Логический размер (px без масштаба) и масштаб экрана. Лапки при этом не
+    /// перескакивают: идут дальше, недостающие проявляются, лишние тают.
     pub fn resize(&mut self, width: f64, height: f64, scale: f32) {
         let (pw, ph) = ((width * scale as f64).round().max(1.0) as u32, (height * scale as f64).round().max(1.0) as u32);
-        if pw == self.width && ph == self.height && (scale - self.scale).abs() < f32::EPSILON && !self.particles.is_empty() {
+        if pw == self.width && ph == self.height && (scale - self.scale).abs() < f32::EPSILON && !self.paws.is_empty() {
             return;
         }
         self.width = pw;
         self.height = ph;
         self.scale = scale;
-        self.build_particles(width, height);
+        self.build_paws(width, height);
         self.build_nebulas();
-        self.build_sparkles(width, height);
         self.stars = Pixmap::new(pw, ph);
         self.nebula = Pixmap::new(((width / NEBULA_SCALE).ceil() as u32).max(1), ((height / NEBULA_SCALE).ceil() as u32).max(1));
     }
@@ -194,36 +300,23 @@ impl SpaceBackground {
         (self.width as f64 / self.scale as f64, self.height as f64 / self.scale as f64)
     }
 
-    fn build_particles(&mut self, w: f64, h: f64) {
-        let area = w * h;
-        let mut random = NetRandom::new(20260109);
-        let far = ((area / 12000.0) as i64).clamp(90, 200) as usize;
-        let mid = ((area / 32000.0) as i64).clamp(30, 90) as usize;
-        let near = ((area / 95000.0) as i64).clamp(9, 30) as usize;
-        let mut particles = Vec::with_capacity(far + mid + near);
-        for _ in 0..far {
-            particles.push(new_particle(&mut random, w, h, (0.5, 1.1), (0.06, 0.22), (2.0, 5.0), 0.25, false));
-        }
-        for _ in 0..mid {
-            particles.push(new_particle(&mut random, w, h, (0.9, 1.9), (0.14, 0.42), (7.0, 15.0), 0.6, true));
-        }
-        for _ in 0..near {
-            particles.push(new_particle(&mut random, w, h, (1.8, 3.4), (0.24, 0.60), (16.0, 30.0), 1.0, false));
-        }
-        // Связи строятся среди первых NETWORK_LIMIT частиц среднего слоя
-        let mut write = 0;
-        for read in 0..particles.len() {
-            if write >= NETWORK_LIMIT {
-                break;
+    fn build_paws(&mut self, w: f64, h: f64) {
+        // первое небо сразу живое, без общего проявления
+        let scatter = self.paws.is_empty();
+        for (layer, l) in PAW_LAYERS.iter().enumerate() {
+            let want = ((w * h / l.area) as usize).clamp(l.count.0, l.count.1);
+            let mut active = self.paws.iter_mut().filter(|p| p.layer == layer && !p.retiring);
+            for p in active.by_ref().skip(want) {
+                p.retire();
             }
-            if !particles[read].network {
-                continue;
+            let have = self.paws.iter().filter(|p| p.layer == layer && !p.retiring).count();
+            for _ in have..want {
+                self.paws.push(Wanderer::spawn(layer, self.next_slot, 0, (w, h), scatter));
+                self.next_slot += 1;
             }
-            particles.swap(write, read);
-            write += 1;
         }
-        self.particles = particles;
     }
+
 
     fn build_nebulas(&mut self) {
         self.nebulas = vec![
@@ -231,20 +324,6 @@ impl SpaceBackground {
             Nebula { cx: 0.16, cy: 0.88, radius: 0.68, drift_x: 0.045, drift_y: 0.05, period: 71.0, phase: 1.9, gray: 0xD8, alpha: 0.045 },
             Nebula { cx: 0.50, cy: 0.50, radius: 0.95, drift_x: 0.03, drift_y: 0.03, period: 94.0, phase: 3.4, gray: 0x9A, alpha: 0.03 },
         ];
-    }
-
-    fn build_sparkles(&mut self, w: f64, h: f64) {
-        let mut random = NetRandom::new(777);
-        self.sparkles = (0..9)
-            .map(|_| Sparkle {
-                x: random.next_double() * w,
-                y: random.next_double() * h,
-                size: 3.0 + random.next_double() * 4.0,
-                phase: random.next_double() * std::f64::consts::PI * 2.0,
-                speed: 0.30 + random.next_double() * 0.5,
-                parallax: 0.6 + random.next_double() * 0.5,
-            })
-            .collect();
     }
 
     /// Точка, за которой следует параллакс: координаты курсора в окне.
@@ -296,27 +375,16 @@ impl SpaceBackground {
         if dt <= 0.0 {
             return;
         }
+        self.advance(dt);
+    }
+
+    fn advance(&mut self, dt: f64) {
         self.elapsed += dt;
-        let (w, h) = self.logical_size();
-        let smooth = 1.0 - (-dt * 2.2).exp();
-        self.parallax.0 += (self.parallax_target.0 - self.parallax.0) * smooth;
-        self.parallax.1 += (self.parallax_target.1 - self.parallax.1) * smooth;
-        for p in &mut self.particles {
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
-            p.twinkle_phase += p.twinkle_speed * dt;
-            let margin = p.radius * 3.0 + 4.0;
-            if p.x < -margin {
-                p.x = w + margin;
-            } else if p.x > w + margin {
-                p.x = -margin;
-            }
-            if p.y < -margin {
-                p.y = h + margin;
-            } else if p.y > h + margin {
-                p.y = -margin;
-            }
-        }
+        let size = self.logical_size();
+        let follow = 1.0 - (-dt * 2.2).exp();
+        self.parallax.0 += (self.parallax_target.0 - self.parallax.0) * follow;
+        self.parallax.1 += (self.parallax_target.1 - self.parallax.1) * follow;
+        self.paws.retain_mut(|p| p.advance(dt, size));
     }
 
     /// Пауза (свёрнуто, перетаскивание): после возврата частицы не «телепортируются».
@@ -373,7 +441,7 @@ impl SpaceBackground {
         frame.nebulas.clear();
         frame.dots.clear();
         frame.links.clear();
-        frame.sparkles.clear();
+        frame.paws.clear();
         for n in &self.nebulas {
             let t = time / n.period * std::f64::consts::PI * 2.0 + n.phase;
             let mut cx = w * n.cx + t.cos() * w * n.drift_x;
@@ -393,44 +461,19 @@ impl SpaceBackground {
                 alpha: (n.alpha * opacity).clamp(0.0, 1.0) as f32,
             });
         }
-        for p in &self.particles {
-            let twinkle = 0.72 + p.twinkle_phase.sin() * 0.28;
-            frame.dots.push(Dot {
-                x: (p.x + px * 16.0 * p.parallax) as f32,
-                y: (p.y + py * 12.0 * p.parallax) as f32,
-                r: p.radius as f32,
-                opacity: (p.base_opacity * twinkle).clamp(0.0, 1.0) as f32,
+        for p in &self.paws {
+            let l = &PAW_LAYERS[p.layer];
+            frame.paws.push(PawMark {
+                x: (p.x + px * 16.0 * l.parallax) as f32,
+                y: (p.y + py * 12.0 * l.parallax) as f32,
+                size: p.size as f32,
+                angle: p.course() as f32,
+                opacity: p.opacity().clamp(0.0, 1.0) as f32,
+                glow: l.glow,
             });
         }
-        // Связи — между первыми NETWORK_LIMIT частицами (средний слой), не больше лимита
-        let count = self.particles.len().min(NETWORK_LIMIT);
-        'outer: for i in 0..count {
-            let a = &self.particles[i];
-            let (ax, ay) = (a.x + px * 16.0 * a.parallax, a.y + py * 12.0 * a.parallax);
-            for j in (i + 1)..count {
-                if frame.links.len() >= MAX_LINKS_PER_FRAME {
-                    break 'outer;
-                }
-                let b = &self.particles[j];
-                let (bx, by) = (b.x + px * 16.0 * b.parallax, b.y + py * 12.0 * b.parallax);
-                let (dx, dy) = (ax - bx, ay - by);
-                let dist_sq = dx * dx + dy * dy;
-                if dist_sq > LINK_DISTANCE * LINK_DISTANCE {
-                    continue;
-                }
-                let strength = 1.0 - dist_sq.sqrt() / LINK_DISTANCE;
-                frame.links.push(Segment { x1: ax as f32, y1: ay as f32, x2: bx as f32, y2: by as f32, opacity: (strength * strength * 0.34) as f32 });
-            }
-        }
-        // Вспышки: крестики, «дышащие» по синусу
-        for s in &self.sparkles {
-            let pulse = (time * s.speed + s.phase).sin();
-            frame.sparkles.push(Cross {
-                x: (s.x + px * 20.0 * s.parallax) as f32,
-                y: (s.y + py * 15.0 * s.parallax) as f32,
-                len: (s.size * (0.7 + pulse.max(0.0) * 0.5)) as f32,
-                opacity: (0.10 + pulse.max(0.0) * 0.34) as f32,
-            });
+        for (lane, delay) in TRAIL_LANES.iter().enumerate() {
+            push_trail(&mut frame.paws, time - delay, lane, (w, h), (px * 16.0 * 0.8, py * 12.0 * 0.8));
         }
     }
 
@@ -478,17 +521,15 @@ impl SpaceBackground {
                 }
             }
 
-            // Вспышки
-            let stroke = Stroke { width: SPARKLE_WIDTH, ..Stroke::default() };
-            for s in &frame.sparkles {
-                let mut pb = PathBuilder::new();
-                pb.move_to(s.x - s.len, s.y);
-                pb.line_to(s.x + s.len, s.y);
-                pb.move_to(s.x, s.y - s.len);
-                pb.line_to(s.x, s.y + s.len);
-                if let Some(path) = pb.finish() {
-                    paint.set_color(Color::from_rgba(1.0, 1.0, 1.0, bucket_opacity(bucket(s.opacity as f64))).unwrap());
-                    stars.stroke_path(&path, &paint, &stroke, t, None);
+            // Следы: сначала мягкий ореол, поверх — сама лапка
+            for p in &frame.paws {
+                if p.glow > 0.0 && p.opacity > 0.0 {
+                    draw_glow(stars, p, t);
+                }
+                let place = Transform::from_translate(p.x, p.y).pre_rotate(p.angle.to_degrees()).pre_scale(p.size, p.size);
+                if let (Some(path), Some(color)) = (eh_cover::paw_path(place), Color::from_rgba(1.0, 1.0, 1.0, p.opacity.clamp(0.0, 1.0))) {
+                    paint.set_color(color);
+                    stars.fill_path(&path, &paint, FillRule::Winding, t, None);
                 }
             }
         }
@@ -525,12 +566,17 @@ pub struct Segment {
     pub opacity: f32,
 }
 
+/// След лапы: центр, размер (px на единицу `eh_cover::PAW_PARTS`), курс в радианах по
+/// часовой (0 — пальцы вверх).
 #[derive(Clone, Copy, Debug)]
-pub struct Cross {
+pub struct PawMark {
     pub x: f32,
     pub y: f32,
-    pub len: f32,
+    pub size: f32,
+    pub angle: f32,
     pub opacity: f32,
+    /// сила ореола 0..1 (0 — без ореола)
+    pub glow: f32,
 }
 
 /// Описание кадра фона в логических пикселях (`size` — логический размер окна).
@@ -540,28 +586,67 @@ pub struct Frame {
     pub nebulas: Vec<NebulaShape>,
     pub dots: Vec<Dot>,
     pub links: Vec<Segment>,
-    pub sparkles: Vec<Cross>,
+    pub paws: Vec<PawMark>,
 }
 
-/// Толщина связей и штрихов вспышек (логические пиксели)
+/// Толщина связей (логические пиксели)
 pub const LINK_WIDTH: f32 = 0.6;
-pub const SPARKLE_WIDTH: f32 = 0.8;
 
-#[allow(clippy::too_many_arguments)]
-fn new_particle(r: &mut NetRandom, w: f64, h: f64, radius: (f64, f64), opacity: (f64, f64), speed: (f64, f64), parallax: f64, network: bool) -> Particle {
-    let speed = speed.0 + r.next_double() * (speed.1 - speed.0);
-    let angle = r.next_double() * std::f64::consts::PI * 2.0;
-    Particle {
-        x: r.next_double() * w,
-        y: r.next_double() * h,
-        vx: angle.cos() * speed,
-        vy: angle.sin() * speed,
-        radius: radius.0 + r.next_double() * (radius.1 - radius.0),
-        base_opacity: opacity.0 + r.next_double() * (opacity.1 - opacity.0),
-        twinkle_phase: r.next_double() * std::f64::consts::PI * 2.0,
-        twinkle_speed: 0.25 + r.next_double() * 0.85,
-        parallax,
-        network,
+/// Следы одной тропинки в момент `t` (с от начала дорожки). Тропинка — чистая функция
+/// времени: номер прохода задаёт сид, поэтому кадры процессора и видеокарты совпадают.
+fn push_trail(out: &mut Vec<PawMark>, t: f64, lane: usize, (w, h): (f64, f64), (sx, sy): (f64, f64)) {
+    if t < 0.0 || w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let pass = (t / TRAIL_PERIOD).floor();
+    let local = t - pass * TRAIL_PERIOD;
+    if local > STEP_EVERY * (TRAIL_STEPS - 1) as f64 + PAW_LIFE {
+        return;
+    }
+    let mut r = NetRandom::new(4049 + pass as i32 * 7 + lane as i32 * 131);
+    // Старт у одного из краёв, курс — примерно к середине окна, путь слегка петляет
+    let (x0, y0) = (w * (0.1 + 0.8 * r.next_double()), h * (0.12 + 0.76 * r.next_double()));
+    let (tx, ty) = (w * (0.35 + 0.3 * r.next_double()), h * (0.35 + 0.3 * r.next_double()));
+    let mut heading = (tx - x0).atan2(-(ty - y0)) + (r.next_double() - 0.5) * 0.5;
+    let turn = (r.next_double() - 0.5) * 0.16;
+    let (mut x, mut y) = (x0, y0);
+    for i in 0..TRAIL_STEPS {
+        let age = local - i as f64 * STEP_EVERY;
+        if age < 0.0 {
+            break;
+        }
+        let side = if i % 2 == 0 { 0.3 } else { -0.3 } * PAW_STRIDE;
+        if age < PAW_LIFE {
+            let fade_in = (age / PAW_IN).min(1.0);
+            let fade_out = if age < PAW_HOLD { 1.0 } else { 1.0 - (age - PAW_HOLD) / (PAW_LIFE - PAW_HOLD) };
+            let opacity = PAW_PEAK * fade_in * (2.0 - fade_in) * fade_out * fade_out;
+            out.push(PawMark {
+                x: (x + heading.cos() * side + sx) as f32,
+                y: (y + heading.sin() * side + sy) as f32,
+                size: PAW_UNIT as f32,
+                angle: heading as f32,
+                opacity: opacity as f32,
+                glow: TRAIL_GLOW,
+            });
+        }
+        x += heading.sin() * PAW_STRIDE;
+        y -= heading.cos() * PAW_STRIDE;
+        heading += turn;
+    }
+}
+
+/// Ореол лапки: круг с радиальным градиентом (стопы 0 → a, 0.45 → 0.35a, 1 → 0), тот же,
+/// что в шейдере `gpu_background`.
+fn draw_glow(pixmap: &mut tiny_skia::PixmapMut<'_>, p: &PawMark, t: Transform) {
+    let radius = p.size * GLOW_RADIUS;
+    let a = (p.opacity * p.glow * GLOW_ALPHA).clamp(0.0, 1.0);
+    let (Some(c0), Some(c1), Some(c2)) = (Color::from_rgba(1.0, 1.0, 1.0, a), Color::from_rgba(1.0, 1.0, 1.0, a * 0.35), Color::from_rgba(1.0, 1.0, 1.0, 0.0)) else { return };
+    let stops = vec![tiny_skia::GradientStop::new(0.0, c0), tiny_skia::GradientStop::new(0.45, c1), tiny_skia::GradientStop::new(1.0, c2)];
+    let center = tiny_skia::Point::from_xy(p.x, p.y);
+    let Some(shader) = tiny_skia::RadialGradient::new(center, center, radius, stops, tiny_skia::SpreadMode::Pad, Transform::identity()) else { return };
+    let paint = Paint { shader, anti_alias: true, ..Paint::default() };
+    if let Some(rect) = tiny_skia::Rect::from_xywh(p.x - radius, p.y - radius, radius * 2.0, radius * 2.0) {
+        pixmap.fill_rect(rect, &paint, t, None);
     }
 }
 

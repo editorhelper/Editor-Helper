@@ -565,8 +565,14 @@ pub async fn apply_all(record: &mut ResourceRecord, inputs: &[PackageInput], pos
                 return Some(if filled.len() > 1 { format!("Версия {}: {e}", describe_version(input.version.as_deref(), built.len() + 1)) } else { e });
             }
         };
-        // Одна сборка — один пост. Разные сборки одной версии (два репака 2024) — разные версии
-        if built.iter().any(|p| same_post(&p.post_url, &package.post_url)) {
+        let component = |p: &InstallPackage| p.extra.get("componentPath").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+        if built.iter().any(|p| {
+            same_post(&p.post_url, &package.post_url)
+                && match (component(p), component(&package)) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                }
+        }) {
             return Some(format!(
                 "Версия {} указана дважды: у двух версий одна и та же ссылка на пост.",
                 describe_version(package.version.as_deref(), built.len() + 1)
@@ -654,7 +660,7 @@ async fn serve(state: Shared, id: String, package_id: Option<String>, index: Str
         Err(r) => return r,
     };
     let record = match state.catalog.find(&id).await {
-        Ok(Some(r)) if r.status == "published" && r.package.is_some() => r,
+        Ok(Some(r)) if r.visible_in_catalog(session.user.role == crate::auth::models::UserRole::Owner) && r.package.is_some() => r,
         Ok(_) => return message(StatusCode::NOT_FOUND, "Ресурс не найден."),
         Err(e) => return internal(e),
     };
@@ -725,7 +731,11 @@ async fn serve(state: Shared, id: String, package_id: Option<String>, index: Str
     if ranged {
         h.insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")).unwrap());
     }
-    response
+    if record.status == "private" {
+        crate::api::public::private_response(response)
+    } else {
+        response
+    }
 }
 
 /// Набор Id пакетов без учёта регистра (для проверок в тестах и админке).

@@ -88,7 +88,7 @@ export component ResourceCard inherits Rectangle {
     // Откуда полетит обложка: id и прямоугольник обложки в окне
     callback origin(string, length, length, length, length);
     // Быстрое действие: id карточки, install / reinstall / uninstall, точка для меню версий
-    callback quick(string, string, length, length);
+    callback quick(string, string, length, length, length);
 
     property <bool> shown: false;
     // Появление после первого кадра (значение из init Slint не анимирует)
@@ -116,6 +116,18 @@ export component ResourceCard inherits Rectangle {
     property <bool> hot: touch.has-hover || root.quick-hot;
     property <bool> art-wanted: (root.hot || root.quick-focus) && root.data.has-cover && !root.data.art.ready;
     changed art-wanted => { if root.art-wanted { CoverRequests.request(root.data.id); } }
+    // слои заранее, пока карточка видна
+    property <bool> on-screen: root.data.has-cover && !root.data.art.ready && Theme.motion
+        && self.absolute-position.y < CoverRequests.view-height && self.absolute-position.y + self.height > 0;
+    property <string> prewarmed;
+    Timer {
+        interval: 400ms;
+        running: root.on-screen && root.prewarmed != root.data.id;
+        triggered => {
+            root.prewarmed = root.data.id;
+            CoverRequests.prewarm(root.data.id);
+        }
+    }
     property <bool> down: touch.pressed;
     // Глубина наведения 0..1: одна величина ведёт ореол, свет и подъём
     property <float> depth: root.hot ? 1 : 0;
@@ -177,6 +189,7 @@ export component ResourceCard inherits Rectangle {
                     alignment: start;
                     padding-bottom: 12px;
                     Chip { text: root.data.kind; }
+                    if root.data.owner-only: Chip { text: @tr("Only me"); bright: true; }
                     if root.data.downloaded: Chip { text: @tr("Downloaded"); bright: true; }
                     if root.data.installed-badge != "": Chip { text: root.data.installed-badge; bright: true; }
                     // Ход задачи у карточки с быстрыми действиями виден на полосе обложки
@@ -219,14 +232,19 @@ export component ResourceCard inherits Rectangle {
             }
         }
 
-        // Свет за курсором: мягкое пятно на поверхности карточки
+        // Свет за курсором: мягкое пятно на поверхности карточки. Пятно шире карточки и
+        // обрезано её прямоугольником: иначе слой карточки менял бы размер (и создавался
+        // заново) на каждое движение курсора
         if root.depth > 0.01 && !Theme.lite: Rectangle {
-            width: 420px;
-            height: 420px;
-            x: touch.mouse-x - self.width / 2;
-            y: touch.mouse-y - self.height / 2;
-            background: @radial-gradient(circle, #FFFFFF12 0%, #FFFFFF05 30%, #FFFFFF00 60%);
-            opacity: root.depth;
+            clip: true;
+            Rectangle {
+                width: 420px;
+                height: 420px;
+                x: touch.mouse-x - self.width / 2;
+                y: touch.mouse-y - self.height / 2;
+                background: @radial-gradient(circle, #FFFFFF12 0%, #FFFFFF05 30%, #FFFFFF00 60%);
+                opacity: root.depth;
+            }
         }
         // Светлая кромка сверху: свет падает на карточку
         Rectangle {
@@ -293,7 +311,7 @@ export component ResourceCard inherits Rectangle {
                     icon: Icons.downloads;
                     text: @tr("Install");
                     menu: root.data.quick-several;
-                    clicked => { root.quick(root.data.id, "install", self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+                    clicked => { root.quick(root.data.id, "install", self.absolute-position.x, self.absolute-position.y, self.absolute-position.y + self.height + 6px); }
                 }
                 b2 := QuickButton {
                     visible: root.data.quick == "installed";
@@ -301,7 +319,7 @@ export component ResourceCard inherits Rectangle {
                     icon: Icons.refresh;
                     text: @tr("Reinstall");
                     menu: root.data.quick-several;
-                    clicked => { root.quick(root.data.id, "reinstall", self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+                    clicked => { root.quick(root.data.id, "reinstall", self.absolute-position.x, self.absolute-position.y, self.absolute-position.y + self.height + 6px); }
                 }
                 b3 := QuickButton {
                     visible: root.data.quick == "installed";
@@ -309,7 +327,7 @@ export component ResourceCard inherits Rectangle {
                     icon: Icons.delete;
                     text: @tr("Uninstall");
                     menu: root.data.quick-several;
-                    clicked => { root.quick(root.data.id, "uninstall", self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+                    clicked => { root.quick(root.data.id, "uninstall", self.absolute-position.x, self.absolute-position.y, self.absolute-position.y + self.height + 6px); }
                 }
             }
         }
@@ -323,7 +341,7 @@ export component CardGrid inherits VerticalLayout {
     in property <string> flying-id;
     callback open(string);
     callback origin(string, length, length, length, length);
-    callback quick(string, string, length, length);
+    callback quick(string, string, length, length, length);
     spacing: 20px;
     for row[r] in root.rows: HorizontalLayout {
         spacing: 20px;
@@ -336,7 +354,7 @@ export component CardGrid inherits VerticalLayout {
             flying: root.flying-id != "" && root.flying-id == card.id;
             open(id) => { root.open(id); }
             origin(id, x, y, w, h) => { root.origin(id, x, y, w, h); }
-            quick(id, a, x, y) => { root.quick(id, a, x, y); }
+            quick(id, a, x, t, b) => { root.quick(id, a, x, t, b); }
         }
     }
 }

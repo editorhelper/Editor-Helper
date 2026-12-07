@@ -48,6 +48,7 @@ updates/
 .vs/
 .idea/
 *.user
+rust/tools/catalog/__pycache__/
 .vscode/
 
 # ОС
@@ -60,3 +61,5 @@ deploy/
 rust/tools/deploy/*
 !rust/tools/deploy/activate-verified.py
 !rust/tools/deploy/smoke-staged.py
+!rust/tools/deploy/activate-private.py
+!rust/tools/deploy/verify-private.py

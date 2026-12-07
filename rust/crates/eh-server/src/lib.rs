@@ -13,6 +13,8 @@ pub mod autoimport;
 pub mod config;
 pub mod diagnostics;
 pub mod json_ci;
+pub mod l10n;
+pub mod maintenance;
 pub mod sources;
 pub mod storage;
 pub mod telegram;
@@ -31,7 +33,7 @@ pub async fn build_state(config: ServerConfig, posts: Option<Arc<dyn telegram::p
         anyhow::bail!("Invalid EDITORHELPER_TRUSTED_PROXIES");
     }
     let config = Arc::new(config);
-    let identity = auth::identity::IdentityStore::open(&config.data_dir, config.owner_session_hours, config.owner_telegram_id, config.step_up_privileged)?;
+    let identity = auth::identity::IdentityStore::open(&config.data_dir, config.owner_session_hours)?;
     let catalog = Arc::new(storage::CatalogRepository::new(&config.data_dir)?);
     let telegram = Arc::new(telegram::bot_api::BotApi::new(config.telegram_token.as_deref().unwrap_or(""), &config.telegram_api_base));
     let source_bot = config.telegram_configured().then(|| telegram.clone());
@@ -47,9 +49,14 @@ pub async fn build_state(config: ServerConfig, posts: Option<Arc<dyn telegram::p
     // Id пакетов нужны каталогу с первого запроса
     catalog.migrate().await?;
     catalog.ensure_package_ids().await?;
+    let localized = catalog.localize().await?;
+    if localized > 0 {
+        tracing::info!("catalog: english texts added to {localized} cards");
+    }
     let autoimport = autoimport::AutoImport::new(&config.data_dir);
     let rollout = api::rollout::Rollout::open(&config.data_dir, config.policy_key_file.as_deref(), config.trust_any_policy_key && config.is_development);
     let stable_installer = telegram::releases::StableInstallerService::new(config.clone());
+    let maintenance = Arc::new(maintenance::Maintenance::open(&config.data_dir, config.status_dir.as_deref()));
     Ok(Arc::new(AppState {
         diagnostics: Arc::new(diagnostics::Diagnostics::new(config.telegram_token.is_some() && config.use_polling)),
         config,
@@ -64,5 +71,6 @@ pub async fn build_state(config: ServerConfig, posts: Option<Arc<dyn telegram::p
         autoimport,
         rollout,
         stable_installer,
+        maintenance,
     }))
 }

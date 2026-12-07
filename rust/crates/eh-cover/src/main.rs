@@ -26,7 +26,7 @@ fn main() {
                 std::fs::write(&path, eh_cover::encode_png(&l.pixmap)).expect("запись слоя");
                 println!("{path}: {}x{} в ({}, {})", l.pixmap.width(), l.pixmap.height(), l.x, l.y);
             };
-            for (name, l) in [("glow", &layers.glow), ("far", &layers.far), ("stars", &layers.stars)] {
+            for (name, l) in [("glow", &layers.glow), ("far", &layers.far), ("paw-field", &layers.paw_field)] {
                 if let Some(l) = l {
                     save(name, l);
                 }
@@ -50,7 +50,7 @@ fn main() {
             for (i, l) in layers.lines.iter().enumerate() {
                 save(&format!("line{i}"), l);
             }
-            std::fs::write(format!("{dir}/sparkle.png"), eh_cover::encode_png(&layers.sparkle)).expect("искра");
+            std::fs::write(format!("{dir}/paw.png"), eh_cover::encode_png(&layers.paw)).expect("след");
             std::fs::write(format!("{dir}/composed.png"), eh_cover::encode_png(&layers.compose())).expect("обложка");
         }
         [title, out] => {

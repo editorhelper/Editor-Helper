@@ -13,6 +13,7 @@ use serde::Deserialize;
 use sha2::Digest;
 use tokio::io::AsyncWriteExt;
 
+use eh_shared::release_notes::ReleaseNotes;
 use eh_shared::update_signature::{self, VerifyResult};
 use eh_shared::SemVer;
 
@@ -27,13 +28,77 @@ pub struct UpdateRelease {
     pub tag: String,
     pub version: String,
     pub title: String,
+    /// Описание релиза: русская часть (или весь текст, если он один на оба языка).
     pub notes: String,
+    /// Английская часть описания; пусто, если её нет.
+    pub notes_en: String,
     pub html_url: String,
     pub prerelease: bool,
+    /// Канал раздачи релиза ("stable" или "beta"): по нему применяются пауза и проблемные
+    /// версии из политики. Это источник релиза, а не канал пользователя.
+    pub channel: String,
     pub installer_url: String,
     pub installer_name: String,
     pub size_bytes: i64,
     pub published_at: Option<String>,
+}
+
+impl UpdateRelease {
+    /// Есть что ставить: ссылка и установщик именно этой версии.
+    pub fn has_installer(&self) -> bool {
+        !self.installer_url.trim().is_empty()
+            && is_safe_installer_name(&self.installer_name)
+            && self.installer_name.eq_ignore_ascii_case(&eh_shared::update_policy::expected_installer_name(&self.version))
+    }
+
+    /// Описание на языке интерфейса; если на нём ничего не написано — на другом.
+    pub fn notes_for(&self, english: bool) -> &str {
+        let (own, other) = if english { (&self.notes_en, &self.notes) } else { (&self.notes, &self.notes_en) };
+        if own.trim().is_empty() {
+            other
+        } else {
+            own
+        }
+    }
+}
+
+/// Ограничения раздачи одного канала из подписанной политики.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChannelLimits {
+    pub paused: bool,
+    pub blocked: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Limits {
+    pub stable: ChannelLimits,
+    pub beta: ChannelLimits,
+}
+
+impl Limits {
+    pub fn channel_mut(&mut self, channel: &str) -> &mut ChannelLimits {
+        if channel == "beta" {
+            &mut self.beta
+        } else {
+            &mut self.stable
+        }
+    }
+
+    /// Раздача канала этого релиза не остановлена, и версия не помечена проблемной.
+    pub fn allows(&self, release: &UpdateRelease) -> bool {
+        let limits = if release.channel == "beta" { &self.beta } else { &self.stable };
+        !limits.paused && !limits.blocked.iter().any(|b| SemVer::parse(b).zip(SemVer::parse(&release.version)).is_some_and(|(x, y)| x == y))
+    }
+}
+
+/// Решение по итогам проверки.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    /// Переход вперёд.
+    Update(UpdateRelease),
+    /// Обновлять нечем. `older` — новейший из предложенных релизов, если он старше
+    /// установленной версии: понижения не будет.
+    UpToDate { older: Option<UpdateRelease> },
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -41,14 +106,46 @@ pub struct UpdateCheck {
     pub stable: Option<UpdateRelease>,
     pub beta: Option<UpdateRelease>,
     pub beta_allowed: bool,
+    /// Сервер не смог получить один из списков релизов: предложено то, что есть.
+    pub beta_unavailable: bool,
 }
 
 impl UpdateCheck {
-    /// Бета обязательна для тех, кому дан доступ; берётся более новая из беты и stable.
+    /// Новейший из предложенных релизов; бета учитывается только с бета-доступом. При
+    /// равных версиях — стабильный.
     pub fn candidate(&self) -> Option<&UpdateRelease> {
-        match (&self.beta, &self.stable) {
-            (Some(b), s) if self.beta_allowed && s.as_ref().is_none_or(|s| SemVer::is_newer(&b.version, &s.version)) => Some(b),
-            (_, s) => s.as_ref(),
+        self.newest(|_| true).map(|(_, r)| r)
+    }
+
+    fn newest(&self, fits: impl Fn(&UpdateRelease) -> bool) -> Option<(SemVer, &UpdateRelease)> {
+        // max_by при равенстве берёт последний: стабильный идёт вторым
+        [self.beta.as_ref().filter(|_| self.beta_allowed), self.stable.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|r| fits(r))
+            .filter_map(|r| SemVer::parse(&r.version).map(|v| (v, r)))
+            .max_by(|a, b| a.0.cmp(&b.0))
+    }
+
+    /// Чьи политики раздачи нужны: stable касается всех, бета — ещё и тестировщиков.
+    pub fn policy_channels(&self) -> &'static [&'static str] {
+        if self.beta_allowed {
+            &["stable", "beta"]
+        } else {
+            &["stable"]
+        }
+    }
+
+    /// Что делать установленной версии `current`. Бета-канал — доступ ко всем обновлениям:
+    /// берётся новейший релиз, стабильный он или предварительный. Релиз без установщика, с
+    /// непонятной версией, остановленный или проблемный не заслоняет остальные. Назад
+    /// версия не идёт никогда.
+    pub fn choose(&self, current: &str, limits: &Limits) -> Choice {
+        let Some(installed) = SemVer::parse(current) else { return Choice::UpToDate { older: None } };
+        match self.newest(|r| r.has_installer() && limits.allows(r)) {
+            Some((version, release)) if version > installed => Choice::Update(release.clone()),
+            Some((version, release)) if version < installed => Choice::UpToDate { older: Some(release.clone()) },
+            _ => Choice::UpToDate { older: None },
         }
     }
 }
@@ -59,7 +156,10 @@ struct RawRelease {
     tag: Option<String>,
     title: Option<String>,
     notes: Option<String>,
+    #[serde(rename = "notesEn")]
+    notes_en: Option<String>,
     prerelease: bool,
+    channel: Option<String>,
     #[serde(rename = "installerUrl")]
     installer_url: Option<String>,
     #[serde(rename = "installerName")]
@@ -76,6 +176,7 @@ struct RawRelease {
 #[serde(default)]
 struct RawBeta {
     release: Option<RawRelease>,
+    unavailable: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -85,15 +186,22 @@ struct RawCheck {
     beta: Option<RawBeta>,
 }
 
-fn parse_release(raw: Option<RawRelease>) -> Option<UpdateRelease> {
+/// `section` — раздел ответа: прежний сервер канал релиза не называет, там он совпадает
+/// с разделом.
+fn parse_release(raw: Option<RawRelease>, section: &str) -> Option<UpdateRelease> {
     let raw = raw?;
     let tag = raw.tag.filter(|t| !t.trim().is_empty())?;
     let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    let channel = raw.channel.map(|c| c.trim().to_lowercase()).filter(|c| c == "stable" || c == "beta").unwrap_or_else(|| section.to_string());
+    // прежний сервер отдаёт описание целиком, с метками языков
+    let notes = ReleaseNotes::parse(&raw.notes.unwrap_or_default());
     Some(UpdateRelease {
         title: raw.title.unwrap_or_else(|| tag.clone()),
-        notes: raw.notes.unwrap_or_default(),
+        notes_en: raw.notes_en.filter(|n| !n.trim().is_empty()).unwrap_or(notes.en),
+        notes: notes.ru,
         html_url: raw.html_url.unwrap_or_default(),
         prerelease: raw.prerelease,
+        channel,
         installer_url: raw.installer_url.unwrap_or_default(),
         installer_name: raw.installer_name.unwrap_or_default(),
         size_bytes: raw.size_bytes,
@@ -134,7 +242,7 @@ async fn error_text(r: reqwest::Response, fallback: &str) -> String {
     let text = r.text().await.unwrap_or_default();
     serde_json::from_str::<serde_json::Value>(&text)
         .ok()
-        .and_then(|v| v.get("message").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(str::to_string))
+        .and_then(|v| v.get("message").and_then(|m| m.as_str()).filter(|m| !m.is_empty()).map(crate::remote_text::localize))
         .unwrap_or_else(|| format!("{fallback} (HTTP {status})"))
 }
 
@@ -176,7 +284,13 @@ impl UpdateService {
         let body: RawCheck =
             r.json().await.map_err(|_| t("Сервер обновлений вернул пустой ответ.", "The update server returned an empty response.").to_string())?;
         let beta_allowed = body.beta.is_some();
-        Ok(UpdateCheck { stable: parse_release(body.stable), beta: body.beta.and_then(|b| parse_release(b.release)), beta_allowed })
+        let beta_unavailable = body.beta.as_ref().is_some_and(|b| b.unavailable);
+        Ok(UpdateCheck {
+            stable: parse_release(body.stable, "stable"),
+            beta: body.beta.and_then(|b| parse_release(b.release, "beta")),
+            beta_allowed,
+            beta_unavailable,
+        })
     }
 
     /// Подписанная политика обновлений. None — сервер политику не выдаёт (не настроена).

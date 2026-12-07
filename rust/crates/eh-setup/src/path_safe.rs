@@ -1,6 +1,7 @@
 //! Относительные пути из данных установки (payload, манифест на диске пользователя):
 //! без выхода за корень, без диска и без пустых частей (как `PathSafe.cs`).
 
+use eh_shared::tf;
 use std::path::{Path, PathBuf};
 
 /// Единый вид относительного пути: прямые слэши.
@@ -18,7 +19,7 @@ pub fn is_safe_relative(relative: &str) -> bool {
 /// Полный путь внутри корня, иначе ошибка.
 pub fn combine(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !is_safe_relative(relative) {
-        return Err(format!("Недопустимый путь в данных установки: {relative}"));
+        return Err(tf!("Недопустимый путь в данных установки: {relative}", "Invalid path in the installation data: {relative}"));
     }
     let mut full = root.to_path_buf();
     for part in normalize(relative).split('/') {

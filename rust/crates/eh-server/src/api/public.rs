@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::app::{internal, json_response, message, ok_json, status_only, ClientInfo, Shared};
+use crate::auth::models::UserRole;
 use crate::sources::SourceError;
 use crate::storage::{CatalogData, FileSourceRef, InstallDetection, InstallPackage, ResourceLink, ResourceRecord};
 use crate::time::NetDate;
@@ -35,6 +36,9 @@ pub struct PublicResource {
     pub version: String,
     pub author: Option<String>,
     pub tags: Vec<String>,
+    /// Английские тексты; прежние клиенты поле не читают.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub en: Option<PublicTexts>,
     pub file_name: Option<String>,
     pub file_size: i64,
     pub download_url: Option<String>,
@@ -46,9 +50,33 @@ pub struct PublicResource {
     pub updated_at: NetDate,
     pub is_featured: bool,
     pub is_free: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owner_only: bool,
     pub checksum: Option<String>,
     pub package: Option<PublicPackage>,
     pub packages: Vec<PublicPackage>,
+}
+
+/// Тексты карточки на английском; пустого поля в ответе нет — клиент покажет основное.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicTexts {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long_description: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+impl PublicTexts {
+    fn of(t: &crate::storage::ResourceTexts) -> PublicTexts {
+        PublicTexts { description: t.description.clone(), long_description: t.long_description.clone(), category: t.category.clone(), author: t.author.clone(), tags: t.tags.clone() }
+    }
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -151,6 +179,7 @@ impl PublicResource {
             version: r.version.clone(),
             author: r.author.clone(),
             tags: r.tags.clone(),
+            en: r.en.as_ref().map(PublicTexts::of),
             file_name: r.file_name.clone().or_else(|| r.source.file_name.clone()),
             file_size: if r.file_size > 0 { r.file_size } else { r.source.size_bytes },
             download_url: Some(format!("{base_url}/api/v1/resources/{id}/download")),
@@ -162,6 +191,7 @@ impl PublicResource {
             updated_at: r.updated_at,
             is_featured: r.is_featured,
             is_free: r.is_free,
+            owner_only: r.status == "private",
             checksum: r.checksum.clone().or_else(|| r.source.sha256.as_ref().filter(|s| !s.is_empty()).map(|s| format!("sha256:{s}"))),
             // Непроверенные версии в каталог не попадают; основной становится первая проверенная
             package: r
@@ -181,10 +211,14 @@ impl PublicResource {
 }
 
 pub fn build_envelope(catalog: &CatalogData, base_url: &str) -> CatalogEnvelope {
+    build_envelope_for(catalog, base_url, false)
+}
+
+fn build_envelope_for(catalog: &CatalogData, base_url: &str, owner: bool) -> CatalogEnvelope {
     CatalogEnvelope {
         version: catalog.version.clone(),
         last_updated: catalog.last_updated,
-        resources: catalog.resources.iter().filter(|r| r.status == "published").map(|r| PublicResource::from_record(r, base_url)).collect(),
+        resources: catalog.resources.iter().filter(|r| r.visible_in_catalog(owner)).map(|r| PublicResource::from_record(r, base_url)).collect(),
     }
 }
 
@@ -198,15 +232,38 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/health", get(health))
 }
 
-async fn catalog(State(state): State<Shared>, Extension(info): Extension<ClientInfo>, headers: HeaderMap) -> Response {
+pub fn private_response(mut response: Response) -> Response {
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    response.headers_mut().insert(header::VARY, HeaderValue::from_static("Authorization"));
+    response
+}
+
+async fn is_owner(state: &Shared, headers: &HeaderMap) -> Result<bool, Response> {
+    Ok(state.current_session(headers).await?.is_some_and(|s| s.user.role == UserRole::Owner))
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct CatalogOptions {
+    #[serde(default)]
+    include_private: bool,
+}
+
+async fn catalog(State(state): State<Shared>, Extension(info): Extension<ClientInfo>, headers: HeaderMap, Query(q): Query<CatalogOptions>) -> Response {
+    let owner = match is_owner(&state, &headers).await {
+        Ok(owner) => owner && q.include_private,
+        Err(r) => return r,
+    };
     match state.catalog.load_catalog().await {
-        Ok(c) => ok_json(&build_envelope(&c, &state.base_url(&headers, &info))),
+        Ok(c) => private_response(ok_json(&build_envelope_for(&c, &state.base_url(&headers, &info), owner))),
         Err(e) => internal(e),
     }
 }
 
 #[derive(serde::Deserialize, Default)]
 struct Filters {
+    #[serde(default, rename = "includePrivate")]
+    include_private: bool,
     query: Option<String>,
     application: Option<String>,
     #[serde(rename = "type")]
@@ -219,11 +276,15 @@ fn contains_ci(hay: &str, needle: &str) -> bool {
 }
 
 async fn resources(State(state): State<Shared>, Extension(info): Extension<ClientInfo>, headers: HeaderMap, Query(q): Query<Filters>) -> Response {
+    let owner = match is_owner(&state, &headers).await {
+        Ok(owner) => owner && q.include_private,
+        Err(r) => return r,
+    };
     let catalog = match state.catalog.load_catalog().await {
         Ok(c) => c,
         Err(e) => return internal(e),
     };
-    let mut env = build_envelope(&catalog, &state.base_url(&headers, &info));
+    let mut env = build_envelope_for(&catalog, &state.base_url(&headers, &info), owner);
     if let Some(query) = q.query.filter(|v| !v.trim().is_empty()) {
         env.resources.retain(|r| {
             contains_ci(&r.title, &query)
@@ -243,12 +304,16 @@ async fn resources(State(state): State<Shared>, Extension(info): Extension<Clien
     if q.featured.as_deref().is_some_and(|f| f.trim().eq_ignore_ascii_case("true")) {
         env.resources.retain(|r| r.is_featured);
     }
-    ok_json(&env)
+    private_response(ok_json(&env))
 }
 
 async fn resource(State(state): State<Shared>, Extension(info): Extension<ClientInfo>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let owner = match is_owner(&state, &headers).await {
+        Ok(owner) => owner,
+        Err(r) => return r,
+    };
     match state.catalog.find(&id).await {
-        Ok(Some(r)) if r.status == "published" => ok_json(&PublicResource::from_record(&r, &state.base_url(&headers, &info))),
+        Ok(Some(r)) if r.visible_in_catalog(owner) => private_response(ok_json(&PublicResource::from_record(&r, &state.base_url(&headers, &info)))),
         Ok(_) => message(StatusCode::NOT_FOUND, "Ресурс не найден."),
         Err(e) => internal(e),
     }
@@ -257,13 +322,13 @@ async fn resource(State(state): State<Shared>, Extension(info): Extension<Client
 /// Файл карточки отдаётся только с сессией, как и файлы версий: без входа сервер не
 /// должен работать анонимным проксирующим зеркалом для Telegram и внешних ссылок.
 async fn download(State(state): State<Shared>, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    match state.current_session(&headers).await {
-        Ok(Some(_)) => {}
+    let owner = match state.current_session(&headers).await {
+        Ok(Some(s)) => s.user.role == UserRole::Owner,
         Ok(None) => return message(StatusCode::UNAUTHORIZED, "Войдите в аккаунт, чтобы скачивать программы."),
         Err(r) => return r,
-    }
+    };
     let record = match state.catalog.find(&id).await {
-        Ok(Some(r)) if r.status == "published" => r,
+        Ok(Some(r)) if r.visible_in_catalog(owner) => r,
         Ok(_) => return message(StatusCode::NOT_FOUND, "Ресурс не найден."),
         Err(e) => return internal(e),
     };
@@ -271,14 +336,28 @@ async fn download(State(state): State<Shared>, Path(id): Path<String>, headers: 
         return message(StatusCode::SERVICE_UNAVAILABLE, u);
     }
     let name = record.file_name.clone().or_else(|| record.source.file_name.clone()).unwrap_or_else(|| format!("{}.zip", record.slug));
-    stream_source(&state, &record.source, "application/octet-stream", Some(name)).await
+    let response = stream_source(&state, &record.source, "application/octet-stream", Some(name)).await;
+    if record.status == "private" {
+        private_response(response)
+    } else {
+        response
+    }
 }
 
-async fn banner(State(state): State<Shared>, Path(id): Path<String>) -> Response {
+async fn banner(State(state): State<Shared>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let owner = match is_owner(&state, &headers).await {
+        Ok(owner) => owner,
+        Err(r) => return r,
+    };
     match state.catalog.find(&id).await {
-        Ok(Some(r)) if r.status == "published" && r.banner.is_some() => {
+        Ok(Some(r)) if r.visible_in_catalog(owner) && r.banner.is_some() => {
             let b = r.banner.unwrap();
-            stream_source(&state, &b, content_type_for_image(b.file_name.as_deref()), None).await
+            let response = stream_source(&state, &b, content_type_for_image(b.file_name.as_deref()), None).await;
+            if r.status == "private" {
+                private_response(response)
+            } else {
+                response
+            }
         }
         Ok(_) => status_only(StatusCode::NOT_FOUND),
         Err(e) => internal(e),

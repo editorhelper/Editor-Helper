@@ -231,7 +231,7 @@ async fn telegram_status(State(state): State<Shared>, Path(request_id): Path<Str
         None => json_response(StatusCode::OK, json!({ "status": "expired" })),
         Some(s) => json_response(
             StatusCode::OK,
-            json!({ "status": s.status, "number": s.number, "reason": s.reason, "expiresAt": crate::time::format_json(s.expires_at) }),
+            json!({ "status": s.status, "reason": s.reason, "expiresAt": crate::time::format_json(s.expires_at) }),
         ),
     }
 }

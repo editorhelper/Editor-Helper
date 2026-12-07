@@ -89,8 +89,16 @@ component Title inherits Text {
     color: Theme.text-primary;
 }
 
+// язык окна: как в приложении
+export global L {
+    in property <bool> english;
+    pure public function t(ru: string, en: string) -> string {
+        return self.english ? en : ru;
+    }
+}
+
 export component SetupWindow inherits Window {
-    title: root.uninstall-mode ? "Editor Helper — удаление" : "Editor Helper — установка";
+    title: root.uninstall-mode ? L.t("Editor Helper — удаление", "Editor Helper — uninstall") : L.t("Editor Helper — установка", "Editor Helper — setup");
     preferred-width: 660px;
     preferred-height: 520px;
     min-width: 620px;
@@ -113,8 +121,8 @@ export component SetupWindow inherits Window {
     in property <string> upgrade-note;
     in-out property <bool> desktop: true;
     in-out property <bool> start-menu: true;
-    in property <string> progress-title: "Установка Editor Helper";
-    in property <string> progress-detail: "Подготовка…";
+    in property <string> progress-title: L.t("Установка Editor Helper", "Installing Editor Helper");
+    in property <string> progress-detail: L.t("Подготовка…", "Preparing…");
     in property <string> progress-file;
     in property <float> progress-value;
     in property <bool> progress-indeterminate: true;
@@ -171,14 +179,14 @@ export component SetupWindow inherits Window {
                 VerticalLayout {
                     alignment: center;
                     Text { text: "EDITOR HELPER"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
-                    Text { text: root.uninstall-mode ? "удаление" : "установка"; font-size: 9.5px; color: Theme.text-muted; }
+                    Text { text: root.uninstall-mode ? L.t("удаление", "uninstall") : L.t("установка", "setup"); font-size: 9.5px; color: Theme.text-muted; }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
                     HorizontalLayout {
-                        CaptionButton { icon: Icons.minimize; label: "Свернуть"; clicked => { root.minimize(); } }
-                        CaptionButton { icon: Icons.close; label: "Закрыть"; clicked => { root.close-window(); } }
+                        CaptionButton { icon: Icons.minimize; label: L.t("Свернуть", "Minimize"); clicked => { root.minimize(); } }
+                        CaptionButton { icon: Icons.close; label: L.t("Закрыть", "Close"); clicked => { root.close-window(); } }
                     }
                 }
             }
@@ -204,13 +212,13 @@ export component SetupWindow inherits Window {
                     Rectangle { height: 18px; }
                     Text { text: "Editor Helper"; font-size: 30px; font-weight: 300; color: Theme.text-primary; horizontal-alignment: center; }
                     Rectangle { height: 10px; }
-                    Text { text: "Каталог инструментов для видеомонтажа и motion-дизайна"; font-size: 12.5px; color: Theme.text-secondary; horizontal-alignment: center; }
+                    Text { text: L.t("Каталог инструментов для видеомонтажа и motion-дизайна", "A catalog of tools for video editing and motion design"); font-size: 12.5px; color: Theme.text-secondary; horizontal-alignment: center; }
                     Rectangle { height: 26px; }
                     HorizontalLayout {
                         alignment: center;
                         spacing: 12px;
-                        PrimaryButton { text: "Установить"; min-width: 180px; clicked => { root.stage = Stage.options; } }
-                        GlassButton { text: "Настройки"; clicked => { root.stage = Stage.options; } }
+                        PrimaryButton { text: L.t("Установить", "Install"); min-width: 180px; clicked => { root.stage = Stage.options; } }
+                        GlassButton { text: L.t("Настройки", "Options"); clicked => { root.stage = Stage.options; } }
                     }
                     Rectangle { height: 22px; }
                     Text { text: root.version-text; font-size: 10.5px; color: Theme.text-muted; horizontal-alignment: center; }
@@ -220,23 +228,23 @@ export component SetupWindow inherits Window {
                 if root.stage == Stage.options: VerticalLayout {
                     vertical-stretch: 1;
                     spacing: 6px;
-                    Title { text: "Настройки установки"; }
-                    Text { text: "Папка установки и ярлыки"; font-size: 12px; color: Theme.text-muted; }
+                    Title { text: L.t("Настройки установки", "Installation options"); }
+                    Text { text: L.t("Папка установки и ярлыки", "Installation folder and shortcuts"); font-size: 12px; color: Theme.text-muted; }
                     Rectangle { height: 14px; }
                     Card {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 10px;
-                            Text { text: "Папка установки"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                            Text { text: L.t("Папка установки", "Installation folder"); font-size: 13px; font-weight: 600; color: Theme.text-primary; }
                             HorizontalLayout {
                                 spacing: 10px;
                                 GlassInput {
                                     horizontal-stretch: 1;
-                                    label: "Папка установки";
+                                    label: L.t("Папка установки", "Installation folder");
                                     text: root.folder;
                                     edited(t) => { root.folder = t; root.folder-edited(t); }
                                 }
-                                GlassButton { text: "Обзор"; small: true; clicked => { root.browse(); } }
+                                GlassButton { text: L.t("Обзор", "Browse"); small: true; clicked => { root.browse(); } }
                             }
                             if root.path-hint != "": Text { text: root.path-hint; font-size: 11px; color: Theme.text-muted; wrap: word-wrap; }
                             if root.upgrade-note != "": Rectangle {
@@ -261,17 +269,17 @@ export component SetupWindow inherits Window {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 10px;
-                            Text { text: "Ярлыки"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
-                            Toggle { text: "Ярлык на рабочем столе"; checked: root.desktop; toggled(v) => { root.desktop = v; } }
-                            Toggle { text: "Ярлык в меню «Пуск»"; checked: root.start-menu; toggled(v) => { root.start-menu = v; } }
+                            Text { text: L.t("Ярлыки", "Shortcuts"); font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                            Toggle { text: L.t("Ярлык на рабочем столе", "Desktop shortcut"); checked: root.desktop; toggled(v) => { root.desktop = v; } }
+                            Toggle { text: L.t("Ярлык в меню «Пуск»", "Start menu shortcut"); checked: root.start-menu; toggled(v) => { root.start-menu = v; } }
                         }
                     }
                     Rectangle { vertical-stretch: 1; }
                     HorizontalLayout {
                         alignment: end;
                         spacing: 12px;
-                        GlassButton { text: "Назад"; clicked => { root.stage = Stage.welcome; } }
-                        PrimaryButton { text: "Установить"; min-width: 150px; enabled: root.can-install; clicked => { root.install(); } }
+                        GlassButton { text: L.t("Назад", "Back"); clicked => { root.stage = Stage.welcome; } }
+                        PrimaryButton { text: L.t("Установить", "Install"); min-width: 150px; enabled: root.can-install; clicked => { root.install(); } }
                     }
                 }
 
@@ -292,7 +300,7 @@ export component SetupWindow inherits Window {
                     if root.can-cancel && root.error-text == "": HorizontalLayout {
                         alignment: center;
                         padding-top: 16px;
-                        GlassButton { text: "Отменить"; small: true; clicked => { root.cancel-download(); } }
+                        GlassButton { text: L.t("Отменить", "Cancel"); small: true; clicked => { root.cancel-download(); } }
                     }
                     if root.error-text != "": Rectangle {
                         background: #FFFFFF14;
@@ -302,9 +310,9 @@ export component SetupWindow inherits Window {
                         VerticalLayout {
                             padding: 14px;
                             spacing: 6px;
-                            Text { text: "Установка не удалась"; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+                            Text { text: L.t("Установка не удалась", "Installation failed"); font-size: 13px; font-weight: 600; color: Theme.text-primary; }
                             Text { text: root.error-text; font-size: 11.5px; color: Theme.text-secondary; wrap: word-wrap; }
-                            HorizontalLayout { alignment: start; padding-top: 6px; GlassButton { text: "Повторить"; small: true; clicked => { root.retry(); } } }
+                            HorizontalLayout { alignment: start; padding-top: 6px; GlassButton { text: L.t("Повторить", "Retry"); small: true; clicked => { root.retry(); } } }
                         }
                     }
                 }
@@ -316,13 +324,13 @@ export component SetupWindow inherits Window {
                     spacing: 0;
                     HorizontalLayout { alignment: center; Orbit { size: 104px; check: true; } }
                     Rectangle { height: 16px; }
-                    Text { text: "Editor Helper установлен"; font-size: 26px; font-weight: 300; color: Theme.text-primary; horizontal-alignment: center; }
+                    Text { text: L.t("Editor Helper установлен", "Editor Helper is installed"); font-size: 26px; font-weight: 300; color: Theme.text-primary; horizontal-alignment: center; }
                     Rectangle { height: 10px; }
                     Text { text: root.done-text; font-size: 12.5px; color: Theme.text-secondary; horizontal-alignment: center; wrap: word-wrap; }
                     Rectangle { height: 26px; }
-                    HorizontalLayout { alignment: center; Toggle { text: "Запустить Editor Helper"; checked: root.launch; toggled(v) => { root.launch = v; } } }
+                    HorizontalLayout { alignment: center; Toggle { text: L.t("Запустить Editor Helper", "Launch Editor Helper"); checked: root.launch; toggled(v) => { root.launch = v; } } }
                     Rectangle { height: 18px; }
-                    HorizontalLayout { alignment: center; PrimaryButton { text: "Завершить"; min-width: 170px; clicked => { root.finish(); } } }
+                    HorizontalLayout { alignment: center; PrimaryButton { text: L.t("Завершить", "Finish"); min-width: 170px; clicked => { root.finish(); } } }
                 }
             }
 
@@ -338,16 +346,16 @@ export component SetupWindow inherits Window {
                     spacing: 0;
                     HorizontalLayout { alignment: center; Orbit { size: 104px; } }
                     Rectangle { height: 16px; }
-                    Title { text: "Удалить Editor Helper?"; horizontal-alignment: center; }
+                    Title { text: L.t("Удалить Editor Helper?", "Uninstall Editor Helper?"); horizontal-alignment: center; }
                     Rectangle { height: 16px; }
                     Card {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 6px;
-                            Text { text: "Будет удалено:"; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; }
-                            Text { text: "файлы приложения, ярлыки, запись в списке программ"; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+                            Text { text: L.t("Будет удалено:", "Will be removed:"); font-size: 12.5px; font-weight: 600; color: Theme.text-primary; }
+                            Text { text: L.t("файлы приложения, ярлыки, запись в списке программ", "application files, shortcuts, the entry in the list of programs"); font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
                             Rectangle { height: 4px; }
-                            Text { text: "Не будет удалено: настройки, избранное, аккаунт (%LOCALAPPDATA%\\EditorHelper)"; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                            Text { text: L.t("Не будет удалено: настройки, избранное, аккаунт (%LOCALAPPDATA%\\EditorHelper)", "Will not be removed: settings, favorites, account (%LOCALAPPDATA%\\EditorHelper)"); font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
                             Rectangle { height: 4px; }
                             Text { text: root.folder-text; font-size: 11px; color: Theme.text-muted; wrap: word-wrap; }
                         }
@@ -356,13 +364,13 @@ export component SetupWindow inherits Window {
                     HorizontalLayout {
                         alignment: center;
                         spacing: 12px;
-                        GlassButton { text: "Отмена"; clicked => { root.close-window(); } }
-                        PrimaryButton { text: "Удалить"; min-width: 150px; clicked => { root.uninstall(); } }
+                        GlassButton { text: L.t("Отмена", "Cancel"); clicked => { root.close-window(); } }
+                        PrimaryButton { text: L.t("Удалить", "Uninstall"); min-width: 150px; clicked => { root.uninstall(); } }
                     }
                 }
                 if root.ustage == UStage.progress: VerticalLayout {
                     spacing: 0;
-                    Title { text: "Удаление Editor Helper"; horizontal-alignment: center; }
+                    Title { text: L.t("Удаление Editor Helper", "Uninstalling Editor Helper"); horizontal-alignment: center; }
                     Rectangle { height: 8px; }
                     Text { text: root.progress-detail; font-size: 12px; color: Theme.text-secondary; horizontal-alignment: center; }
                     Rectangle { height: 26px; }
@@ -372,19 +380,19 @@ export component SetupWindow inherits Window {
                     spacing: 0;
                     HorizontalLayout { alignment: center; Orbit { size: 104px; check: true; } }
                     Rectangle { height: 16px; }
-                    Text { text: "Editor Helper удалён"; font-size: 26px; font-weight: 300; color: Theme.text-primary; horizontal-alignment: center; }
+                    Text { text: L.t("Editor Helper удалён", "Editor Helper is uninstalled"); font-size: 26px; font-weight: 300; color: Theme.text-primary; horizontal-alignment: center; }
                     Rectangle { height: 10px; }
                     Text { text: root.done-note; font-size: 12.5px; color: Theme.text-secondary; horizontal-alignment: center; wrap: word-wrap; }
                     Rectangle { height: 26px; }
-                    HorizontalLayout { alignment: center; PrimaryButton { text: "Закрыть"; min-width: 170px; clicked => { root.close-window(); } } }
+                    HorizontalLayout { alignment: center; PrimaryButton { text: L.t("Закрыть", "Close"); min-width: 170px; clicked => { root.close-window(); } } }
                 }
                 if root.ustage == UStage.error: VerticalLayout {
                     spacing: 0;
-                    Title { text: "Не удалось удалить"; horizontal-alignment: center; }
+                    Title { text: L.t("Не удалось удалить", "Could not uninstall"); horizontal-alignment: center; }
                     Rectangle { height: 10px; }
                     Text { text: root.error-text; font-size: 12px; color: Theme.text-secondary; horizontal-alignment: center; wrap: word-wrap; }
                     Rectangle { height: 22px; }
-                    HorizontalLayout { alignment: center; GlassButton { text: "Закрыть"; clicked => { root.close-window(); } } }
+                    HorizontalLayout { alignment: center; GlassButton { text: L.t("Закрыть", "Close"); clicked => { root.close-window(); } } }
                 }
             }
         }

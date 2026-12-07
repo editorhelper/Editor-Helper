@@ -10,7 +10,12 @@ use sha2::{Digest, Sha256};
 
 const MAGIC: &[u8; 8] = b"EHPAYLD1";
 pub const TAIL_SIZE: u64 = 8 + 8 + 32 + 8;
-pub const DAMAGED: &str = "Файл установщика повреждён или скачан не полностью. Скачайте его заново.";
+pub fn damaged() -> &'static str {
+    eh_shared::lang::t(
+        "Файл установщика повреждён или скачан не полностью. Скачайте его заново.",
+        "The installer file is damaged or was not downloaded completely. Download it again.",
+    )
+}
 
 #[derive(Debug, Clone)]
 pub struct Location {
@@ -41,7 +46,7 @@ pub fn find(exe: &Path) -> io::Result<Option<Location>> {
     let offset = i64::from_le_bytes(tail[0..8].try_into().unwrap());
     let length = i64::from_le_bytes(tail[8..16].try_into().unwrap());
     if offset <= 0 || length <= 0 || (offset as u64).checked_add(length as u64) != Some(len - TAIL_SIZE) {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, DAMAGED));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, damaged()));
     }
     Ok(Some(Location { file: exe.to_path_buf(), offset: offset as u64, length: length as u64, sha256: tail[16..48].try_into().unwrap() }))
 }
@@ -58,7 +63,7 @@ pub fn verify_hash(loc: &Location) -> io::Result<()> {
     let mut hasher = Sha256::new();
     io::copy(&mut open(loc)?, &mut hasher)?;
     if hasher.finalize()[..] != loc.sha256[..] {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, DAMAGED));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, damaged()));
     }
     Ok(())
 }
@@ -69,7 +74,7 @@ pub fn copy_bare_installer(loc: &Location, destination: &Path) -> io::Result<()>
     let mut dst = File::create(destination)?;
     let copied = io::copy(&mut src, &mut dst)?;
     if copied != loc.offset {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, DAMAGED));
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, damaged()));
     }
     dst.flush()
 }

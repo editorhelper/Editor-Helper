@@ -6,9 +6,11 @@
 pub mod build_info;
 pub mod diagnostics;
 pub mod install_recipe;
+pub mod lang;
 pub mod links;
 pub mod package_plan;
 pub mod pe_meta;
+pub mod release_notes;
 pub mod semver;
 pub mod update_job;
 pub mod update_policy;

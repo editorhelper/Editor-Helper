@@ -14,10 +14,10 @@
 //! Пользовательские файлы внутри папки программы (плагины, скрипты, пресеты, шаблоны,
 //! проекты) по умолчанию остаются на месте — удалить их можно только отдельной галочкой.
 //!
-//! Ничего не стирается насовсем: папка переносится в резервную копию
-//! (`%LOCALAPPDATA%\EditorHelper\Backups`), ключи реестра сохраняются файлами .reg, ярлыки —
-//! копиями. Настройки и проекты пользователя (AppData, «Документы») не трогаются — найденные
-//! папки перечисляются в отчёте. Службы, драйверы и общие библиотеки ручное удаление не
+//! Отмеченное удаляется сразу, без резервных и временных копий (решение владельца,
+//! 05.12.2026). Перед удалением папка проверяется на занятые файлы: если программа или её
+//! файлы заняты, не удаляется ничего. Настройки и проекты пользователя (AppData,
+//! «Документы») не трогаются — найденные папки перечисляются в отчёте. Службы, драйверы и общие библиотеки ручное удаление не
 //! убирает, и окно об этом предупреждает. Пользователь видит перечень и может снять любой
 //! пункт. Если нужны права администратора, работу делает процесс через UAC, который заново
 //! сверяет каждый пункт с реестром и диском.
@@ -130,8 +130,6 @@ pub struct Env {
     pub shortcut_dirs: Vec<PathBuf>,
     /// Где лежат настройки и проекты пользователя (только сообщаем, не трогаем)
     pub user_dirs: Vec<PathBuf>,
-    /// Куда складываются резервные копии
-    pub backups: PathBuf,
     /// Собственные ключи программ в реестре, указывающие в папку (None — не искать)
     pub product_keys: Option<fn(&Path) -> Vec<ProductKey>>,
 }
@@ -183,7 +181,6 @@ impl Env {
             machine_only,
             shortcut_dirs: [kf::desktop(), kf::public_desktop(), kf::programs(), kf::common_programs()].into_iter().flatten().collect(),
             user_dirs: [kf::roaming_app_data(), kf::local_app_data(), kf::documents()].into_iter().flatten().collect(),
-            backups: crate::paths::user_data().join("Backups"),
             product_keys: Some(reg::product_keys),
         }
     }
@@ -213,6 +210,11 @@ pub struct ManualPlan {
     pub user_content: Vec<PathBuf>,
     /// Данные пользователя вне папки программы, которые остаются на месте
     pub kept: Vec<PathBuf>,
+    /// Настройки, кэш и файлы пользователя этой версии вне папки программы: удаляются
+    /// только по отдельной галочке (полное удаление)
+    pub related: Vec<super::related_data::Item>,
+    /// Название, по которому искались данные версии (название карточки)
+    pub title: String,
 }
 
 /// Пункты, которые пользователь оставил отмеченными.
@@ -223,6 +225,10 @@ pub struct Selection {
     pub shortcuts: bool,
     /// Удалить и пользовательские файлы внутри папки программы
     pub user_content: bool,
+    /// Полное удаление: настройки и кэш этой версии вне папки программы
+    pub settings: bool,
+    /// Полное удаление: пресеты и другие файлы пользователя этой версии
+    pub user_files: bool,
 }
 
 /// Задание на удаление (и для процесса с правами администратора).
@@ -239,20 +245,25 @@ pub struct Job {
     pub registry: bool,
     pub shortcuts: Vec<PathBuf>,
     pub kept: Vec<PathBuf>,
-    pub backup: PathBuf,
+    /// Данные версии вне папки программы, отмеченные для удаления. Удаляет их само
+    /// приложение (от имени пользователя), а не процесс с правами администратора
+    #[serde(default)]
+    pub related: Vec<super::related_data::Item>,
+    /// Название карточки: по нему перечень данных версии сверяется перед удалением
+    #[serde(default)]
+    pub title: String,
     /// Язык отчёта: процесс с правами администратора не знает настроек приложения
     #[serde(default)]
     pub english: bool,
 }
 
-/// Итог: что удалено, что нет и почему, что оставлено, где копия.
+/// Итог: что удалено, что нет и почему, что оставлено.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Report {
     pub removed: Vec<String>,
     pub failed: Vec<String>,
     pub skipped: Vec<String>,
     pub kept: Vec<String>,
-    pub backup: Option<PathBuf>,
     /// Часть файлов занята: после перезагрузки удаление можно повторить
     #[serde(default)]
     pub reboot: bool,
@@ -284,9 +295,6 @@ impl Report {
         list(t("Не удалось:", "Failed:"), &self.failed);
         list(t("Не тронуто:", "Left untouched:"), &self.skipped);
         list(t("Данные пользователя остались на месте:", "User data was left in place:"), &self.kept);
-        if let Some(b) = &self.backup {
-            s += &tf!("\n\nРезервная копия:\n{}", "\n\nBackup:\n{}", b.display());
-        }
         if self.still_detected {
             s += t(
                 "\n\nПрограмма по-прежнему обнаруживается: часть её файлов осталась на компьютере.",
@@ -602,22 +610,12 @@ fn build_plan(program: &str, entry: Option<&UninstallEntry>, candidate: Option<P
             }
         }
     }
-    ManualPlan { program: program.to_string(), entry: entry.map(RegistryKey::of), product_keys, folder, folder_note, shortcuts, user_content, kept }
-}
-
-fn safe_name(s: &str) -> String {
-    let cleaned: String = s.chars().map(|c| if c.is_alphanumeric() || " -_.()".contains(c) { c } else { '_' }).collect();
-    let t = cleaned.trim().trim_end_matches('.').chars().take(60).collect::<String>();
-    if t.is_empty() {
-        "program".into()
-    } else {
-        t
-    }
+    ManualPlan { program: program.to_string(), entry: entry.map(RegistryKey::of), product_keys, folder, folder_note, shortcuts, user_content, kept, related: vec![], title: program.to_string() }
 }
 
 impl ManualPlan {
     /// Задание по выбору пользователя; None — ничего не отмечено.
-    pub fn job(&self, sel: Selection, env: &Env) -> Option<Job> {
+    pub fn job(&self, sel: Selection) -> Option<Job> {
         let folder = self.folder.as_ref().filter(|_| sel.folder).map(|f| f.path.clone());
         let shortcuts = if sel.shortcuts { self.shortcuts.clone() } else { vec![] };
         let registry = sel.registry && (self.entry.is_some() || !self.product_keys.is_empty());
@@ -627,13 +625,8 @@ impl ManualPlan {
         // Без папки ключи программы не трогаем: они нужны оставшейся установке
         let product_keys = if registry && folder.is_some() { self.product_keys.clone() } else { vec![] };
         let keep_inside = if folder.is_some() && !sel.user_content { self.user_content.clone() } else { vec![] };
-        let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S");
-        let mut backup = env.backups.join(format!("{stamp} {}", safe_name(&self.program)));
-        let mut n = 2;
-        while backup.exists() {
-            backup = env.backups.join(format!("{stamp} {} ({n})", safe_name(&self.program)));
-            n += 1;
-        }
+        use super::related_data::Kind;
+        let related = self.related.iter().filter(|i| (i.kind == Kind::Settings && sel.settings) || (i.kind == Kind::UserFiles && sel.user_files)).cloned().collect();
         Some(Job {
             program: self.program.clone(),
             entry: self.entry.clone(),
@@ -643,7 +636,8 @@ impl ManualPlan {
             registry,
             shortcuts,
             kept: self.kept.clone(),
-            backup,
+            related,
+            title: self.title.clone(),
             english: crate::lang::english(),
         })
     }
@@ -714,16 +708,6 @@ pub fn validate(job: &Job, entries: &[UninstallEntry], env: &Env) -> Result<(), 
             return Err(tf!("ярлык ведёт не в папку программы: {}", "the shortcut does not point to the program folder: {}", s.display()));
         }
     }
-    let parent_ok = job.backup.parent().is_some_and(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Backups")));
-    if !plain(&job.backup) || !parent_ok {
-        return Err(t("неверная папка резервной копии", "invalid backup folder").into());
-    }
-    if job.folder.as_ref().is_some_and(|f| same(&job.backup, f) || inside(&job.backup, f)) {
-        return Err(t("резервная копия не может лежать в удаляемой папке", "the backup cannot be inside the folder being removed").into());
-    }
-    if job.backup.exists() && std::fs::read_dir(&job.backup).map(|mut d| d.next().is_some()).unwrap_or(true) {
-        return Err(t("папка резервной копии уже занята", "the backup folder is already in use").into());
-    }
     if job.folder.is_none() && !job.registry && job.shortcuts.is_empty() {
         return Err(t("ничего не выбрано", "nothing is selected").into());
     }
@@ -745,88 +729,131 @@ fn in_use(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33))
 }
 
-/// Перенос одного элемента: переименованием, а на другой диск — копией и удалением.
-fn move_item(src: &Path, dst: &Path) -> std::io::Result<()> {
-    match std::fs::rename(src, dst) {
-        Ok(()) => Ok(()),
-        // ERROR_NOT_SAME_DEVICE
-        Err(e) if e.raw_os_error() == Some(17) => {
-            if src.is_dir() {
-                let mut links = 0;
-                copy_tree(src, dst, &mut links)?;
-                std::fs::remove_dir_all(src)
-            } else {
-                std::fs::copy(src, dst)?;
-                std::fs::remove_file(src)
+/// Занята ли папка: Windows не переименует папку, пока открыт хоть один файл внутри.
+/// Папка переименовывается рядом и сразу возвращается — до удаления, чтобы занятая
+/// программа не осталась удалённой наполовину. None — можно удалять.
+fn busy_error(folder: &Path) -> Option<std::io::Error> {
+    let name = folder.file_name()?.to_string_lossy().into_owned();
+    let probe = folder.with_file_name(format!("{name}.eh-check-{}", std::process::id()));
+    if probe.exists() {
+        return None;
+    }
+    match std::fs::rename(folder, &probe) {
+        Ok(()) => {
+            // вернуть на место; не вышло сразу — несколько попыток
+            for _ in 0..20 {
+                if std::fs::rename(&probe, folder).is_ok() {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
+            Some(std::io::Error::other(tf!("папка временно переименована в {} и не вернулась на место", "the folder was renamed to {} and could not be moved back", probe.display())))
         }
-        Err(e) => Err(e),
+        Err(e) if in_use(&e) => Some(e),
+        // другие ошибки скажет само удаление
+        Err(_) => None,
     }
 }
 
-/// Папка в резервную копию, кроме `keep` (они остаются на прежнем месте). Переносится
-/// целиком всё, что не содержит оставляемого; папки с оставляемым внутри — по частям.
-/// Ошибки собираются, перенос остального продолжается.
-fn move_except(src: &Path, dst: &Path, keep: &[PathBuf], failed: &mut Vec<(PathBuf, std::io::Error)>) {
-    if let Err(e) = std::fs::create_dir_all(dst) {
-        failed.push((src.to_path_buf(), e));
-        return;
+/// Удаление файла или пустой папки; атрибут «только чтение» снимается.
+fn remove_force(p: &Path, dir: bool) -> std::io::Result<()> {
+    let remove = |p: &Path| if dir { std::fs::remove_dir(p) } else { std::fs::remove_file(p) };
+    match remove(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let mut perms = std::fs::symlink_metadata(p)?.permissions();
+            if !perms.readonly() {
+                return Err(e);
+            }
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            std::fs::set_permissions(p, perms)?;
+            remove(p)
+        }
+        other => other,
     }
+}
+
+/// Ссылка (символическая или точка соединения) на папку: удаляется сама ссылка.
+fn is_dir_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_type().is_symlink() && meta.file_attributes() & 0x10 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// Удаление насовсем. Ссылки не раскрываются: убирается только сама ссылка, а не то, куда
+/// она ведёт. Ошибки собираются, удаление остального продолжается.
+pub(super) fn delete_tree(p: &Path, failed: &mut Vec<(PathBuf, std::io::Error)>) {
+    let meta = match std::fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => return failed.push((p.to_path_buf(), e)),
+    };
+    let done = if meta.file_type().is_symlink() {
+        remove_force(p, is_dir_link(&meta))
+    } else if meta.is_dir() {
+        match std::fs::read_dir(p) {
+            Ok(rd) => {
+                for c in rd {
+                    match c {
+                        Ok(c) => delete_tree(&c.path(), failed),
+                        Err(e) => failed.push((p.to_path_buf(), e)),
+                    }
+                }
+            }
+            Err(e) => return failed.push((p.to_path_buf(), e)),
+        }
+        remove_force(p, true)
+    } else {
+        remove_force(p, false)
+    };
+    if let Err(e) = done {
+        // папка не пуста из-за уже записанной ошибки внутри — повторять её не нужно
+        let inner = meta.is_dir() && failed.iter().any(|(f, _)| inside(f, p));
+        if !inner {
+            failed.push((p.to_path_buf(), e));
+        }
+    }
+}
+
+/// Папка без `keep` (они остаются на прежнем месте): всё, что не содержит оставляемого,
+/// удаляется целиком, папки с оставляемым внутри — по частям.
+fn delete_except(src: &Path, keep: &[PathBuf], failed: &mut Vec<(PathBuf, std::io::Error)>) {
     let children = match std::fs::read_dir(src) {
         Ok(rd) => rd.flatten().collect::<Vec<_>>(),
-        Err(e) => {
-            failed.push((src.to_path_buf(), e));
-            return;
-        }
+        Err(e) => return failed.push((src.to_path_buf(), e)),
     };
     for c in children {
         let path = c.path();
         if keep.iter().any(|k| same(k, &path)) {
             continue;
         }
-        let to = dst.join(c.file_name());
         let is_real_dir = c.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink());
         if is_real_dir && keep.iter().any(|k| inside(k, &path)) {
-            move_except(&path, &to, keep, failed);
-        } else if let Err(e) = move_item(&path, &to) {
-            failed.push((path, e));
-        }
-    }
-}
-
-fn copy_tree(src: &Path, dst: &Path, skipped_links: &mut u64) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for e in std::fs::read_dir(src)? {
-        let e = e?;
-        let t = e.file_type()?;
-        let to = dst.join(e.file_name());
-        if t.is_symlink() {
-            *skipped_links += 1;
-        } else if t.is_dir() {
-            copy_tree(&e.path(), &to, skipped_links)?;
+            delete_except(&path, keep, failed);
         } else {
-            std::fs::copy(e.path(), &to)?;
+            delete_tree(&path, failed);
         }
     }
-    Ok(())
 }
 
-/// Папка целиком в резервную копию: на том же диске — переименованием (мгновенно и
-/// целиком или никак), на другом — копированием и удалением оригинала. Ошибка: текст и
-/// признак «файлы заняты».
-fn move_to_backup(src: &Path, files: &Path) -> Result<(), (String, bool)> {
-    std::fs::create_dir_all(files).map_err(|e| (tf!("не создать резервную копию: {}", "could not create the backup: {}", io_text(&e)), false))?;
-    let dst = files.join(src.file_name().unwrap_or_default());
-    match std::fs::rename(src, &dst) {
-        Ok(()) => Ok(()),
-        // ERROR_NOT_SAME_DEVICE
-        Err(e) if e.raw_os_error() == Some(17) => {
-            let mut links = 0;
-            copy_tree(src, &dst, &mut links).map_err(|e| (tf!("не удалось скопировать в резервную копию: {} — папка не тронута", "could not copy to the backup: {} — the folder was not touched", io_text(&e)), false))?;
-            std::fs::remove_dir_all(src).map_err(|e| (tf!("копия сделана, но часть файлов не удалилась: {}", "the copy was made, but some files were not removed: {}", io_text(&e)), in_use(&e)))
-        }
-        Err(e) => Err((io_text(&e), in_use(&e))),
+/// Итог удаления папки: всё ли удалено и что помешало.
+fn folder_result(r: &mut Report, f: &Path, failed: &[(PathBuf, std::io::Error)], whole: String) -> bool {
+    if failed.is_empty() {
+        r.removed.push(whole);
+        return true;
     }
+    r.reboot |= failed.iter().any(|(_, e)| in_use(e));
+    let (path, e) = &failed[0];
+    let more = if failed.len() > 1 { tf!(" и ещё {}", " and {} more", failed.len() - 1) } else { String::new() };
+    r.failed.push(tf!("Папка {}: не удалено {}{more} — {}", "Folder {}: not removed {}{more} — {}", f.display(), path.display(), io_text(e)));
+    false
 }
 
 /// Пустые папки меню «Пуск» после ярлыков (сами корневые папки остаются).
@@ -840,53 +867,28 @@ fn prune_shortcut_dir(lnk: &Path, roots: &[PathBuf]) {
     }
 }
 
-/// Пустые папки резервной копии (если удалить ничего не вышло, копия не нужна).
-fn prune_empty(dir: &Path) {
-    if let Ok(rd) = std::fs::read_dir(dir) {
-        for e in rd.flatten() {
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
-                prune_empty(&e.path());
-            }
-        }
-    }
-    let _ = std::fs::remove_dir(dir);
-}
-
 /// Выполнить проверенное задание. Порядок: папка → ярлыки → запись. Не удалось убрать
 /// папку — остальное не трогается: программа не должна пропасть из списка, оставшись на диске.
 pub fn execute(job: &Job, env: &Env, running: &[PathBuf]) -> Report {
     let mut r = Report { kept: job.kept.iter().map(|k| k.display().to_string()).collect(), ..Default::default() };
-    if let Err(e) = std::fs::create_dir_all(&job.backup) {
-        r.failed.push(tf!("Резервная копия: {} — ничего не удалено", "Backup: {} — nothing was removed", io_text(&e)));
-        return r;
-    }
     let mut folder_ok = true;
     if let Some(f) = &job.folder {
         if let Some(p) = running.iter().find(|p| inside(p, f)) {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             r.failed.push(tf!("Папка {}: работает «{}». Закройте программу и повторите", "Folder {}: “{}” is running. Close the program and try again", f.display(), name));
             folder_ok = false;
+        } else if let Some(e) = busy_error(f) {
+            r.failed.push(tf!("Папка {}: {} — ничего не удалено", "Folder {}: {} — nothing was removed", f.display(), io_text(&e)));
+            r.reboot |= in_use(&e);
+            folder_ok = false;
         } else if job.keep_inside.is_empty() {
-            match move_to_backup(f, &job.backup.join("files")) {
-                Ok(()) => r.removed.push(tf!("Папка {}", "Folder {}", f.display())),
-                Err((m, busy)) => {
-                    r.failed.push(tf!("Папка {}: {}", "Folder {}: {}", f.display(), m));
-                    r.reboot |= busy;
-                    folder_ok = false;
-                }
-            }
+            let mut failed = vec![];
+            delete_tree(f, &mut failed);
+            folder_ok = folder_result(&mut r, f, &failed, tf!("Папка {}", "Folder {}", f.display()));
         } else {
             let mut failed = vec![];
-            move_except(f, &job.backup.join("files").join(f.file_name().unwrap_or_default()), &job.keep_inside, &mut failed);
-            if failed.is_empty() {
-                r.removed.push(tf!("Папка {} (кроме пользовательских файлов)", "Folder {} (except user files)", f.display()));
-            } else {
-                r.reboot |= failed.iter().any(|(_, e)| in_use(e));
-                let (path, e) = &failed[0];
-                let more = if failed.len() > 1 { tf!(" и ещё {}", " and {} more", failed.len() - 1) } else { String::new() };
-                r.failed.push(tf!("Папка {}: не перенесено {}{more} — {}", "Folder {}: not moved {}{more} — {}", f.display(), path.display(), io_text(e)));
-                folder_ok = false;
-            }
+            delete_except(f, &job.keep_inside, &mut failed);
+            folder_ok = folder_result(&mut r, f, &failed, tf!("Папка {} (кроме пользовательских файлов)", "Folder {} (except user files)", f.display()));
             for k in &job.keep_inside {
                 r.kept.push(tf!("{} (в папке программы)", "{} (in the program folder)", k.display()));
             }
@@ -902,84 +904,41 @@ pub fn execute(job: &Job, env: &Env, running: &[PathBuf]) -> Report {
         if job.registry && !job.product_keys.is_empty() {
             r.skipped.push(t("Ключи реестра программы: папка программы не удалена", "The program's registry keys: the program folder was not removed").into());
         }
-    } else {
-        for (i, s) in job.shortcuts.iter().enumerate() {
-            let name = s.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let copy = job.backup.join("shortcuts").join(format!("{i}-{name}"));
-            let done = std::fs::create_dir_all(copy.parent().unwrap_or(&job.backup)).and_then(|_| std::fs::copy(s, &copy)).and_then(|_| std::fs::remove_file(s));
-            match done {
-                Ok(()) => {
-                    r.removed.push(tf!("Ярлык {}", "Shortcut {}", s.display()));
-                    prune_shortcut_dir(s, &env.shortcut_dirs);
-                }
-                Err(e) => r.failed.push(tf!("Ярлык {}: {}", "Shortcut {}: {}", s.display(), io_text(&e))),
+        return r;
+    }
+    for s in &job.shortcuts {
+        match remove_force(s, false) {
+            Ok(()) => {
+                r.removed.push(tf!("Ярлык {}", "Shortcut {}", s.display()));
+                prune_shortcut_dir(s, &env.shortcut_dirs);
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => r.skipped.push(tf!("Ярлыка {} уже нет", "The shortcut {} is already gone", s.display())),
+            Err(e) => r.failed.push(tf!("Ярлык {}: {}", "Shortcut {}: {}", s.display(), io_text(&e))),
         }
-        if let (true, Some(entry)) = (job.registry, &job.entry) {
-            match reg::export(&entry.reg_path(), entry.machine, entry.view32, &job.backup.join("registry.reg")) {
-                Err(m) => r.failed.push(tf!("Запись {}: не удалось сохранить её копию ({}) — запись не удалена", "Entry {}: could not back it up ({}) — the entry was not removed", entry.display(), m)),
-                Ok(()) => match reg::delete(entry) {
-                    Ok(true) => r.removed.push(tf!("Запись «{}» в «Установленных приложениях»", "Entry “{}” in “Installed apps”", job.program)),
-                    Ok(false) => r.skipped.push(t("Записи в «Установленных приложениях» уже нет", "The entry in “Installed apps” is already gone").into()),
-                    Err(m) => r.failed.push(tf!("Запись {}: {}", "Entry {}: {}", entry.display(), m)),
-                },
-            }
+    }
+    if let (true, Some(entry)) = (job.registry, &job.entry) {
+        match reg::delete(entry) {
+            Ok(true) => r.removed.push(tf!("Запись «{}» в «Установленных приложениях»", "Entry “{}” in “Installed apps”", job.program)),
+            Ok(false) => r.skipped.push(t("Записи в «Установленных приложениях» уже нет", "The entry in “Installed apps” is already gone").into()),
+            Err(m) => r.failed.push(tf!("Запись {}: {}", "Entry {}: {}", entry.display(), m)),
         }
-        if job.registry {
-            for (i, key) in job.product_keys.iter().enumerate() {
-                let file = job.backup.join(format!("program-key-{i}.reg"));
-                match reg::export(&key.display(), true, false, &file) {
-                    Err(m) => r.failed.push(tf!("Ключ {}: не удалось сохранить копию ({}) — ключ не удалён", "Key {}: could not back it up ({}) — the key was not removed", key.display(), m)),
-                    Ok(()) => match reg::delete_product_key(key) {
-                        Ok(true) => r.removed.push(tf!("Ключ реестра {}", "Registry key {}", key.display())),
-                        Ok(false) => r.skipped.push(tf!("Ключа {} уже нет", "The key {} is already gone", key.display())),
-                        Err(m) => r.failed.push(tf!("Ключ {}: {}", "Key {}: {}", key.display(), m)),
-                    },
-                }
+    }
+    if job.registry {
+        for key in &job.product_keys {
+            match reg::delete_product_key(key) {
+                Ok(true) => r.removed.push(tf!("Ключ реестра {}", "Registry key {}", key.display())),
+                Ok(false) => r.skipped.push(tf!("Ключа {} уже нет", "The key {} is already gone", key.display())),
+                Err(m) => r.failed.push(tf!("Ключ {}: {}", "Key {}: {}", key.display(), m)),
             }
         }
     }
-    if r.removed.is_empty() {
-        prune_empty(&job.backup);
-    } else {
-        let _ = std::fs::write(job.backup.join("README.txt"), readme(job, &r));
-    }
-    r.backup = job.backup.is_dir().then(|| job.backup.clone());
     r
-}
-
-fn readme(job: &Job, r: &Report) -> String {
-    let mut s = tf!("Editor Helper: резервная копия перед ручным удалением «{}».\r\n\r\n", "Editor Helper: backup made before manually removing “{}”.\r\n\r\n", job.program);
-    s += &r.text().replace('\n', "\r\n");
-    if !crate::lang::english() {
-        s += "\r\n\r\nКак вернуть: перенесите содержимое files обратно на прежнее место, ярлыки из shortcuts — туда, где они были,\r\nи дважды щёлкните файлы .reg, чтобы вернуть записи реестра.\r\n";
-    }
-    s += "\r\nEditor Helper backup made before a manual uninstall. To restore: move the contents of files back to their\r\noriginal place, put the shortcuts back and double-click the .reg files.\r\n";
-    s
 }
 
 #[cfg(windows)]
 mod reg {
     use super::{inside, same, ProductKey, RegistryKey, ADOBE_PRODUCT_KEYS, UNINSTALL};
-    use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
-
-    /// Копия ключа в .reg (путь вида `HKLM\…`; раздел 32/64 — для HKLM).
-    pub fn export(path: &str, machine: bool, view32: bool, file: &Path) -> Result<(), String> {
-        let exe = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32").join("reg.exe");
-        let mut cmd = std::process::Command::new(exe);
-        cmd.arg("export").arg(path).arg(file).arg("/y");
-        if machine {
-            cmd.arg(if view32 { "/reg:32" } else { "/reg:64" });
-        }
-        // CREATE_NO_WINDOW
-        let out = cmd.creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
-        if out.status.success() && file.is_file() {
-            Ok(())
-        } else {
-            Err(crate::tf!("reg.exe завершился с кодом {}", "reg.exe exited with code {}", out.status.code().unwrap_or(-1)))
-        }
-    }
 
     fn open(key: &RegistryKey) -> std::io::Result<winreg::RegKey> {
         use winreg::enums::*;
@@ -1039,9 +998,6 @@ mod reg {
 mod reg {
     use super::{ProductKey, RegistryKey};
     use std::path::Path;
-    pub fn export(_path: &str, _machine: bool, _view32: bool, _file: &Path) -> Result<(), String> {
-        Err("только Windows".into())
-    }
     pub fn delete(_key: &RegistryKey) -> Result<bool, String> {
         Err("только Windows".into())
     }
@@ -1083,8 +1039,49 @@ pub fn run_worker(job_path: &Path) -> i32 {
     i32::from(outcome.is_err())
 }
 
-/// Выполнить задание: здесь же или через UAC, если нужны права администратора.
+/// Выполнить задание и, если программа убрана без ошибок, удалить отмеченные данные
+/// версии. Данные лежат в профиле пользователя, поэтому их удаляет само приложение: процесс
+/// с правами администратора мог бы работать от имени другой учётной записи.
 pub async fn run(job: Job) -> Result<Report, String> {
+    run_with(job, super::related_data::Roots::system()).await
+}
+
+/// То же с заданными папками данных пользователя (проверки на временном профиле).
+pub async fn run_with(job: Job, roots: super::related_data::Roots) -> Result<Report, String> {
+    let (related, title, folder) = (job.related.clone(), job.title.clone(), job.folder.clone());
+    let mut report = run_program(job).await?;
+    if related.is_empty() {
+        return Ok(report);
+    }
+    if !report.failed.is_empty() {
+        report.skipped.push(t("Настройки и данные версии не тронуты: программа удалена не полностью", "Version settings and data were left alone: the program was not removed completely").to_string());
+        return Ok(report);
+    }
+    let (removed, failed) = tokio::task::spawn_blocking(move || {
+        use super::related_data as rd;
+        let name = folder.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
+        // папки программы уже нет: номер версии берётся из года в названии
+        let fresh = rd::find(&title, name.as_deref(), None, &roots);
+        let fresh = if related.iter().all(|i| fresh.iter().any(|f| f.path == i.path && f.key == i.key)) { fresh } else { related_fallback(&related, &title, name.as_deref(), &roots) };
+        rd::delete(&related, &fresh, &roots)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    report.removed.extend(removed);
+    report.failed.extend(failed);
+    Ok(report)
+}
+
+/// Перечень по номеру версии, с которым строился план (его дал EXE, которого уже нет).
+fn related_fallback(related: &[super::related_data::Item], title: &str, name: Option<&str>, roots: &super::related_data::Roots) -> Vec<super::related_data::Item> {
+    let major = related.iter().find_map(|i| {
+        let last = i.path.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).or_else(|| i.key.as_ref().and_then(|k| k.rsplit('\\').next().map(str::to_string)))?;
+        last.split_once('.').and_then(|(a, _)| a.parse::<i64>().ok())
+    });
+    super::related_data::find(title, name, major, roots)
+}
+
+async fn run_program(job: Job) -> Result<Report, String> {
     if !needs_admin(&job) {
         return tokio::task::spawn_blocking(move || run_here(&job)).await.map_err(|e| e.to_string())?;
     }
@@ -1125,14 +1122,31 @@ pub async fn run(job: Job) -> Result<Report, String> {
 /// программа себя не записала — по папке, где её сейчас находит Editor Helper.
 pub fn plan_for(ctx: &crate::install::installer::InstallContext, variant: &crate::model::Resource, several: bool) -> Result<ManualPlan, String> {
     let entries = ctx.system.uninstall_details();
-    if let Some(entry) = crate::install::uninstaller::find_entry(ctx, variant, several) {
-        return plan(&entry, &entries, &Env::system());
-    }
-    let folder = detected_folder(ctx, variant, several).ok_or(t(
-        "программа не найдена ни в «Установленных приложениях» Windows, ни в своей папке",
-        "the program was found neither in Windows “Installed apps” nor in its own folder",
-    ))?;
-    plan_folder(&variant.title, &folder, &entries, &Env::system())
+    let mut found = if let Some(entry) = crate::install::uninstaller::find_entry(ctx, variant, several) {
+        plan(&entry, &entries, &Env::system())?
+    } else {
+        let folder = detected_folder(ctx, variant, several).ok_or(t(
+            "программа не найдена ни в «Установленных приложениях» Windows, ни в своей папке",
+            "the program was found neither in Windows “Installed apps” nor in its own folder",
+        ))?;
+        plan_folder(&variant.title, &folder, &entries, &Env::system())?
+    };
+    // данные версии ищутся по названию карточки: оно же попадёт в задание для сверки
+    found.title = variant.title.clone();
+    let folder = found.folder.as_ref().map(|f| f.path.clone());
+    let name = folder.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
+    found.related = super::related_data::find(&found.title, name.as_deref(), folder.as_deref().and_then(exe_major), &super::related_data::Roots::system());
+    Ok(found)
+}
+
+/// Старший номер версии главного EXE редактора Adobe (After Effects 2025 → 25).
+fn exe_major(folder: &Path) -> Option<i64> {
+    ["Support Files\\AfterFX.exe", "Adobe Premiere Pro.exe", "Adobe Media Encoder.exe"]
+        .iter()
+        .map(|rel| folder.join(rel))
+        .filter(|p| p.is_file())
+        .find_map(|p| crate::platform::registry::file_version(&p))
+        .and_then(|v| v.split(['.', ' ']).next().and_then(|m| m.parse().ok()))
 }
 
 /// Папка программы по тому, чем её сейчас подтверждает обнаружение (папка или главный
@@ -1178,7 +1192,7 @@ pub async fn uninstall(
 ) -> (bool, String, Report) {
     use crate::install::detector::InstallState;
     use crate::install::installer::{InstallStage, InstallStatus};
-    progress(InstallStatus::new(InstallStage::Uninstalling, t("Ручное удаление: перенос в резервную копию", "Manual removal: moving to a backup")));
+    progress(InstallStatus::new(InstallStage::Uninstalling, t("Ручное удаление: удаление файлов", "Manual removal: deleting files")));
     let mut report = run(job).await.unwrap_or_else(|m| Report { failed: vec![m], ..Default::default() });
     progress(InstallStatus::new(InstallStage::Checking, t("Проверка удаления", "Verifying removal")));
     let state = {

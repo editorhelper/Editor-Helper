@@ -4,7 +4,8 @@
 //! названия — и интерфейс двигает каждый слой отдельно. Обложки, загруженные владельцем,
 //! показываются как есть.
 //!
-//! Слои рисуются в worker при наведении/открытии, максимум две задачи одновременно.
+//! Слои рисуются в worker: при наведении/открытии (до двух задач сразу) и заранее, в фоне,
+//! для карточек, которые видны на экране (одна задача за раз).
 //! LRU хранит до 32 сцен; неактивным карточкам достаточно дискового плоского превью.
 //! Половина кадра 1280×720 и обрезка по содержимому — около 2–3 МБ на программу.
 
@@ -13,7 +14,7 @@ use std::rc::Rc;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 use super::{for_each_card, post, App};
-use crate::{CoverArt, CoverLayer, CoverSpark};
+use crate::{CoverArt, CoverLayer, CoverPaw};
 
 /// Масштаб слоёв: половина кадра 1280×720. Карточка каталога ~340 px, шапка страницы
 /// программы 256 px — с запасом и на экранах 150–200%.
@@ -44,19 +45,20 @@ fn to_art(l: &eh_cover::CoverLayers, flat: &tiny_skia::Pixmap) -> CoverArt {
         None => CoverLayer::default(),
     };
     let (w, h) = (eh_cover::WIDTH as f32, eh_cover::HEIGHT as f32);
-    let sparks: Vec<CoverSpark> =
-        l.sparkles.iter().map(|s| CoverSpark { x: s.x / w, y: s.y / h, s: eh_cover::SPARKLE_BOX * s.size / eh_cover::SPARKLE_SIZE / w }).collect();
+    let paws: Vec<CoverPaw> =
+        l.paws.iter().map(|p| CoverPaw { x: p.x / w, y: p.y / h, s: eh_cover::PAW_BOX * p.size / eh_cover::PAW_SIZE / w, r: p.angle }).collect();
     CoverArt {
         ready: true,
+        expected: false,
         flat: image(flat),
         glow: layer(l.glow.as_ref()),
         far: layer(l.far.as_ref()),
         ribbon_a: layer(l.ribbons.first()),
         ribbon_b: layer(l.ribbons.get(1)),
         ribbon_c: layer(l.ribbons.get(2)),
-        stars: layer(l.stars.as_ref()),
-        spark: image(&l.sparkle),
-        sparks: Rc::new(slint::VecModel::from(sparks)).into(),
+        paw_field: layer(l.paw_field.as_ref()),
+        paw: image(&l.paw),
+        paws: Rc::new(slint::VecModel::from(paws)).into(),
         tile_back: layer(l.tile_back.as_ref()),
         halo: layer(l.halo.as_ref()),
         tile: layer(l.tile.as_ref()),
@@ -72,7 +74,17 @@ fn to_art(l: &eh_cover::CoverLayers, flat: &tiny_skia::Pixmap) -> CoverArt {
 }
 
 impl App {
+    /// Слои нужны сейчас: наведение, фокус, страница программы.
     pub fn prepare_art(self: &Rc<Self>, id: &str) {
+        self.prepare_art_with(id, true);
+    }
+
+    /// Карточка на экране: слои заранее, в фоне, чтобы первое наведение их не ждало.
+    pub fn prewarm_art(self: &Rc<Self>, id: &str) {
+        self.prepare_art_with(id, false);
+    }
+
+    fn prepare_art_with(self: &Rc<Self>, id: &str, urgent: bool) {
         if !self.effects_on() {
             return;
         }
@@ -83,13 +95,27 @@ impl App {
         if !resource.thumbnail.as_deref().map(str::trim).is_some_and(|url| self.covers_generated.borrow().contains(url)) {
             return;
         }
-        if self.art_for(&resource.title).is_some() {
+        if self.art_for_with(&resource.title, urgent).is_some() {
             self.apply_art(&art_key(&resource.title));
         }
     }
+    /// Сцена до прихода слоёв; `expected` — слои будут, картинку сервера не приближать.
+    pub fn art_placeholder(&self, title: &str, url: &str) -> CoverArt {
+        let key = art_key(title);
+        let expected = self.effects_on()
+            && self.covers_generated.borrow().contains(url)
+            && !matches!(self.cover_art.borrow().get(&key), Some(None))
+            && eh_cover::spec_for(&key).icon.is_some();
+        CoverArt { expected, ..Default::default() }
+    }
+
     /// Сцена для программы: готовая — сразу, нет — рисуется в фоне, карточки получат её позже.
     /// None — ещё не готова (или не удалась: тогда показывается картинка сервера).
     pub fn art_for(self: &Rc<Self>, title: &str) -> Option<Option<CoverArt>> {
+        self.art_for_with(title, true)
+    }
+
+    fn art_for_with(self: &Rc<Self>, title: &str, urgent: bool) -> Option<Option<CoverArt>> {
         let key = art_key(title);
         if let Some(art) = self.cover_art.borrow().get(&key) {
             let mut lru = self.art_lru.borrow_mut();
@@ -103,12 +129,25 @@ impl App {
             self.cover_art.borrow_mut().insert(key.clone(), None);
             return Some(None);
         }
-        if self.art_pending.borrow_mut().insert(key.clone()) {
+        // срочная не ждёт фоновую: кто закончит первым, тот и попадёт в карточки
+        let spawn = match self.art_pending.borrow_mut().entry(key.clone()) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(urgent);
+                true
+            }
+            std::collections::hash_map::Entry::Occupied(mut e) => urgent && !std::mem::replace(e.get_mut(), true),
+        };
+        if spawn {
+            #[cfg(feature = "ui-script")]
+            crate::uiscript::trace(&format!("сцена рисуется: {key}{}", if urgent { " (срочно)" } else { "" }));
             let k = key.clone();
             let key_for_worker = key.clone();
             self.rt.spawn(async move {
-                static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
-                let _slot = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(2)).acquire().await;
+                static URGENT: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+                static BACKGROUND: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+                let slots =
+                    if urgent { URGENT.get_or_init(|| tokio::sync::Semaphore::new(2)) } else { BACKGROUND.get_or_init(|| tokio::sync::Semaphore::new(1)) };
+                let _slot = slots.acquire().await;
                 let layers = tokio::task::spawn_blocking(move || {
                     let started = std::time::Instant::now();
                     std::panic::catch_unwind(|| {
@@ -135,6 +174,12 @@ impl App {
 
     fn art_loaded(self: &Rc<Self>, key: String, layers: Option<(eh_cover::CoverLayers, tiny_skia::Pixmap)>) {
         self.art_pending.borrow_mut().remove(&key);
+        // дубль: сцена уже в карточках
+        if self.cover_art.borrow().get(&key).is_some_and(Option::is_some) {
+            return;
+        }
+        #[cfg(feature = "ui-script")]
+        crate::uiscript::trace(&format!("сцена готова: {key}"));
         let art = layers.as_ref().map(|(layers, flat)| to_art(layers, flat));
         self.cover_art.borrow_mut().insert(key.clone(), art);
         let mut lru = self.art_lru.borrow_mut();
@@ -173,6 +218,7 @@ impl App {
                     let raster = r.and_then(|r| r.thumbnail.as_deref()).and_then(|u| self.covers.borrow().get(u.trim()).cloned().flatten());
                     let Some(raster) = raster else { return false };
                     card.cover = raster;
+                    card.art = CoverArt::default();
                 }
             }
             card.has_cover = true;

@@ -15,11 +15,41 @@ use super::{for_each_card, post, App};
 use crate::strings::{is_russian, plural_ru};
 use crate::{CardData, CoverArt};
 
+/// Номер состояния системы: растёт при сбросе кэша реестра и по завершении задач —
+/// ответы проверки установки, запомненные раньше, больше не годятся.
+pub(super) static DETECT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Сколько помнится ответ проверки (программу могли поставить и мимо Editor Helper)
+const DETECT_MEMO: Duration = Duration::from_secs(3);
+
+fn memo_key(card: &Resource, package: &ResourcePackage) -> String {
+    format!("{}\n{}\n{}", card.id, package.id, package.version.as_deref().unwrap_or(""))
+}
+
 impl App {
+    /// Стоит ли версия. Ответ помнится несколько секунд: карточки пересобираются на каждый
+    /// шаг хода задачи и при смене раздела, а проверка читает реестр и диск.
     pub fn is_installed(&self, card: &Resource, package: &ResourcePackage) -> bool {
+        let (key, generation) = (memo_key(card, package), DETECT_GEN.load(std::sync::atomic::Ordering::Relaxed));
+        if let Some((_, _, yes)) = self.installed_memo.borrow().get(&key).filter(|(g, at, _)| *g == generation && at.elapsed() < DETECT_MEMO) {
+            return *yes;
+        }
         let ctx = self.installs.context();
         let variant = card.for_package(package);
-        ctx.detection.detect(&variant, card.install_packages().len() > 1, ctx.system.as_ref()).state == InstallState::Installed
+        let yes = ctx.detection.detect(&variant, card.install_packages().len() > 1, ctx.system.as_ref()).state == InstallState::Installed;
+        self.installed_memo.borrow_mut().insert(key, (generation, std::time::Instant::now(), yes));
+        yes
+    }
+
+    /// Версия той же программы, которая стоит вместо этой (для подписи «Установлена 2020»).
+    fn other_installed_version(&self, card: &Resource, package: &ResourcePackage) -> Option<String> {
+        let (key, generation) = (memo_key(card, package), DETECT_GEN.load(std::sync::atomic::Ordering::Relaxed));
+        if let Some((_, _, v)) = self.other_memo.borrow().get(&key).filter(|(g, at, _)| *g == generation && at.elapsed() < DETECT_MEMO) {
+            return v.clone();
+        }
+        let ctx = self.installs.context();
+        let found = ctx.detection.other_version(&card.for_package(package), false, ctx.system.as_ref()).map(|(_, v)| v);
+        self.other_memo.borrow_mut().insert(key, (generation, std::time::Instant::now(), found.clone()));
+        found
     }
 
     /// «Установлено», «Установлена 2020», «Установлены 2020, 2024»; None — ничего не стоит.
@@ -33,8 +63,7 @@ impl App {
                 return Some(if is_russian() { "Установлено".into() } else { "Installed".into() });
             }
             // Стоит другая версия той же программы — показываем, какая
-            let ctx = self.installs.context();
-            return ctx.detection.other_version(&r.for_package(&packages[0]), false, ctx.system.as_ref()).map(|(_, v)| {
+            return self.other_installed_version(r, &packages[0]).map(|v| {
                 if is_russian() {
                     format!("Установлена {v}")
                 } else {
@@ -143,8 +172,9 @@ impl App {
             quick_indeterminate,
             id: r.id.clone().into(),
             title: r.title.clone().into(),
-            description: eh_client::format::plain_text(&r.description).into(),
+            description: eh_client::format::plain_text(r.shown().description).into(),
             kind: card_versions::type_name(r.resource_type()).into(),
+            owner_only: r.owner_only,
             application: card_versions::shown_application(r).into(),
             footer: if packages.len() > 1 { Self::versions_caption(r).into() } else { card_versions::version_caption(r).into() },
             cover,
@@ -193,8 +223,8 @@ impl App {
     // ------------------------------------------------------------------ обложки
 
     /// Обложка из кэша; нет — загрузка в фоне, карточка получит её позже. Обложка в едином
-    /// стиле получает живые слои при взаимодействии; до этого показывается тот же
-    /// сохранённый плоский кадр, без генерации десятков невидимых сцен.
+    /// стиле получает живые слои, когда карточка видна на экране или под курсором; до этого
+    /// показывается тот же сохранённый плоский кадр, без генерации десятков невидимых сцен.
     pub fn cover_for(self: &Rc<Self>, title: &str, thumbnail: Option<&str>) -> (slint::Image, bool, CoverArt) {
         let none = || (slint::Image::default(), false, CoverArt::default());
         let Some(url) = thumbnail.map(str::trim).filter(|t| !t.is_empty()) else { return none() };
@@ -220,7 +250,7 @@ impl App {
             lru.retain(|key| key != url);
             lru.push_back(url.into());
             return match cached {
-                Some(img) => (img.clone(), true, CoverArt::default()),
+                Some(img) => (img.clone(), true, self.art_placeholder(title, url)),
                 None => none(),
             };
         }
@@ -239,14 +269,24 @@ impl App {
     }
 
     fn request_cover(self: &Rc<Self>, url: &str) {
+        let private =
+            self.resources.borrow().as_ref().is_some_and(|all| all.iter().any(|r| r.owner_only && r.thumbnail.as_deref().map(str::trim) == Some(url)));
+        let session = if private {
+            let Some(session) = self.session.borrow().clone() else { return };
+            Some(session)
+        } else {
+            None
+        };
         if self.covers_pending.borrow_mut().insert(url.to_string()) {
             let url = url.to_string();
+            // загрузка переживает смену страницы: обложка останется в памяти и не будет
+            // запрошена заново; прерывает её только смена аккаунта
             let mut epoch = self.cover_epoch.subscribe();
-            let generation = self.content_version.get();
+            let generation = self.account_epoch.get();
             self.rt.spawn(async move {
                 tokio::select! {biased;
                     _=epoch.changed()=>{},
-                    _=load_cover(url,generation)=>{},
+                    _=load_cover(url,generation,session)=>{},
                 }
             });
         }
@@ -257,6 +297,8 @@ impl App {
     /// сцену и показывает её плоский кадр — иначе при первом наведении картинка сменилась бы
     /// скачком. Сцены не будет (нет знака, ошибка) — `apply_art` поставит картинку сервера.
     fn cover_loaded(self: &Rc<Self>, url: String, pixels: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>, generated: bool, restyle: bool) {
+        #[cfg(feature = "ui-script")]
+        crate::uiscript::trace(&format!("обложка пришла{}", if pixels.is_some() { "" } else { " (нет)" }));
         self.covers_pending.borrow_mut().remove(&url);
         self.cover_checked.borrow_mut().insert(url.clone(), std::time::Instant::now());
         let image = pixels.map(slint::Image::from_rgba8);
@@ -331,15 +373,18 @@ impl App {
             }
             return;
         }
-        let ids: Vec<SharedString> =
-            resources.iter().filter(|r| r.thumbnail.as_deref().map(str::trim) == Some(url.as_str())).map(|r| SharedString::from(r.id.as_str())).collect();
+        let ids: Vec<(SharedString, CoverArt)> = resources
+            .iter()
+            .filter(|r| r.thumbnail.as_deref().map(str::trim) == Some(url.as_str()))
+            .map(|r| (SharedString::from(r.id.as_str()), self.art_placeholder(&r.title, &url)))
+            .collect();
         let models = self.row_models.borrow().clone();
         for_each_card(&models, |card| {
-            if ids.contains(&card.id) {
+            if let Some((_, placeholder)) = ids.iter().find(|(id, _)| *id == card.id) {
                 card.cover = image.clone();
                 card.has_cover = true;
-                if !generated {
-                    card.art = CoverArt::default();
+                if !generated || !card.art.ready {
+                    card.art = placeholder.clone();
                 }
                 return true;
             }
@@ -366,6 +411,13 @@ fn stage_word(job: &eh_client::install::manager::JobSnapshot) -> String {
     let ru = is_russian();
     let pct = job.status.percent.map(|p| format!(" · {p:.0}%")).unwrap_or_default();
     let word = match (job.kind, job.status.stage) {
+        (_, S::Queued) => {
+            if ru {
+                "В очереди"
+            } else {
+                "Queued"
+            }
+        }
         (JobKind::Uninstall, S::Checking) => {
             if ru {
                 "Проверка удаления"
@@ -433,11 +485,11 @@ fn in_style(p: &slint::SharedPixelBuffer<slint::Rgba8Pixel>) -> bool {
     eh_cover::looks_in_style(p.as_bytes(), p.width(), p.height())
 }
 
-async fn load_cover(url: String, generation: u64) {
+async fn load_cover(url: String, generation: u64, private: Option<std::sync::Arc<eh_client::session::SessionService>>) {
     static CACHE: std::sync::OnceLock<std::sync::Arc<eh_client::cover_cache::CoverCache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| eh_client::cover_cache::CoverCache::new(eh_client::paths::user_data().join("cache/covers-v1")));
     let started = std::time::Instant::now();
-    let cached = cache.cached(&url).await;
+    let cached = if private.is_none() { cache.cached(&url).await } else { None };
     let mut served_cache = false;
     if let Some(cached) = cached {
         let fresh = !cached.stale;
@@ -448,7 +500,7 @@ async fn load_cover(url: String, generation: u64) {
         if let Some(pixels) = pixels {
             let source = url.clone();
             post(move |app| {
-                if app.content_version.get() == generation {
+                if app.account_epoch.get() == generation {
                     app.cover_loaded(source, Some(pixels), generated, restyle)
                 }
             });
@@ -461,7 +513,11 @@ async fn load_cover(url: String, generation: u64) {
             cache.invalidate(&url).await;
         }
     }
-    match cache.load(&url).await {
+    let result = match private {
+        Some(session) => cache.load_private(&url, &session).await,
+        None => cache.load(&url).await,
+    };
+    match result {
         Ok(bytes) => {
             let file = eh_cover::looks_generated(&bytes);
             let pixels = decode_cover_worker(bytes).await;
@@ -471,7 +527,7 @@ async fn load_cover(url: String, generation: u64) {
                 cache.invalidate(&url).await;
             }
             post(move |app| {
-                if app.content_version.get() == generation {
+                if app.account_epoch.get() == generation {
                     app.cover_loaded(url, pixels, generated, restyle)
                 }
             });
@@ -481,7 +537,7 @@ async fn load_cover(url: String, generation: u64) {
             eh_shared::diagnostics::warn("cover.fetch", &error);
             if !served_cache {
                 post(move |app| {
-                    if app.content_version.get() == generation {
+                    if app.account_epoch.get() == generation {
                         app.cover_loaded(url, None, false, false)
                     }
                 });
@@ -490,7 +546,7 @@ async fn load_cover(url: String, generation: u64) {
     }
 }
 
-async fn decode_cover_worker(bytes: Vec<u8>) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
+pub(super) async fn decode_cover_worker(bytes: Vec<u8>) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
     static SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
     // Половина ядер, от 2 до 4: при двух слотах 20 обложек «Всего» вставали в очередь
     // на полсекунды; память декодера по-прежнему ограничена (64 МиБ на слот)

@@ -7,8 +7,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rand::seq::SliceRandom;
-use rand::Rng;
 use serde_json::{json, Value};
 
 use super::bot_api::{BotApi, TelegramError, TgCallbackQuery, TgMessage, TgUpdate, TgUser};
@@ -67,6 +65,92 @@ pub struct BotService {
     diagnostics: std::sync::OnceLock<Arc<crate::diagnostics::Diagnostics>>,
     /// Выбранные языки (Telegram ID → язык): кэш таблицы bot_languages
     langs: Mutex<HashMap<i64, Lang>>,
+    /// Технические работы (общее с API состояние; задаётся при запуске).
+    maintenance: std::sync::OnceLock<Arc<crate::maintenance::Maintenance>>,
+    /// Когда человеку последний раз отвечали «идут работы» (чтобы не засыпать сообщениями).
+    maintenance_replies: Mutex<HashMap<i64, std::time::Instant>>,
+    /// Черновики рассылки владельца: ждём текст или подтверждение.
+    drafts: Mutex<HashMap<i64, Draft>>,
+    /// Идёт рассылка: вторая параллельно не начинается.
+    broadcasting: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Черновик рассылки. Сообщение не хранится: при отправке оно копируется (copyMessage) из
+/// чата владельца — так сохраняются форматирование, картинки и подпись.
+#[derive(Clone)]
+enum Draft {
+    Awaiting { until: std::time::Instant },
+    Ready { chat: i64, message_id: i64, token: String, until: std::time::Instant },
+}
+
+const DRAFT_MINUTES: u64 = 15;
+/// Не чаще одного ответа «идут работы» одному человеку за это время.
+const MAINTENANCE_REPLY_SECONDS: u64 = 20;
+
+/// Что рассылать: копию сообщения владельца или готовый HTML-текст.
+#[derive(Clone)]
+pub enum BroadcastPayload {
+    Copy { from_chat: i64, message_id: i64 },
+    Html(String),
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct BroadcastReport {
+    pub total: usize,
+    pub delivered: usize,
+    pub failed: usize,
+    /// Из не доставленных: заблокировали бота или удалили аккаунт.
+    pub unreachable: usize,
+}
+
+/// Отправка по очереди с паузой (лимит Telegram — около 30 сообщений в секунду всем
+/// чатам). 429 — ждать сколько сказано и повторить; 403 / «чат не найден» — человек
+/// недоступен, больше ему не пишем до его сообщения; прочие ошибки — один повтор.
+pub async fn deliver(bot: &BotApi, identity: &IdentityStore, recipients: &[i64], payload: &BroadcastPayload, pause: Duration) -> BroadcastReport {
+    let mut report = BroadcastReport { total: recipients.len(), ..Default::default() };
+    for (i, chat) in recipients.iter().enumerate() {
+        if i > 0 {
+            tokio::time::sleep(pause).await;
+        }
+        let body = match payload {
+            BroadcastPayload::Copy { from_chat, message_id } => ("copyMessage", json!({ "chat_id": chat, "from_chat_id": from_chat, "message_id": message_id })),
+            BroadcastPayload::Html(html) => ("sendMessage", json!({ "chat_id": chat, "text": html, "parse_mode": "HTML", "link_preview_options": { "is_disabled": true } })),
+        };
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match bot.call_json(body.0, body.1.clone()).await {
+                Ok(_) => {
+                    report.delivered += 1;
+                    break;
+                }
+                Err(e) => {
+                    let text = e.0.to_lowercase();
+                    if text.contains("http 429") && attempt <= 3 {
+                        let wait = text.split("retry after").nth(1).and_then(|t| t.trim().split(|c: char| !c.is_ascii_digit()).next()?.parse::<u64>().ok()).unwrap_or(3);
+                        tokio::time::sleep(Duration::from_millis(wait.min(60) * 1000 + 500)).await;
+                        continue;
+                    }
+                    let gone = text.contains("http 403") || text.contains("bot was blocked") || text.contains("chat not found") || text.contains("user is deactivated");
+                    if gone {
+                        report.failed += 1;
+                        report.unreachable += 1;
+                        let (tg, reason) = (*chat, if text.contains("http 403") { "blocked" } else { "not_found" });
+                        let _ = identity.mark_bot_unreachable(tg, reason);
+                        break;
+                    }
+                    if attempt < 2 && !text.contains("http 400") {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        continue;
+                    }
+                    tracing::warn!("Broadcast message not delivered: {}", e.0);
+                    report.failed += 1;
+                    break;
+                }
+            }
+        }
+    }
+    report
 }
 
 /// Личный чат с ботом. Тип отсутствует только у старых фейков в тестах — тогда это
@@ -148,11 +232,62 @@ impl BotService {
             downloads,
             diagnostics: std::sync::OnceLock::new(),
             langs: Mutex::new(HashMap::new()),
+            maintenance: std::sync::OnceLock::new(),
+            maintenance_replies: Mutex::new(HashMap::new()),
+            drafts: Mutex::new(HashMap::new()),
+            broadcasting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         })
     }
 
     pub fn set_diagnostics(&self, diagnostics: Arc<crate::diagnostics::Diagnostics>) {
         let _ = self.diagnostics.set(diagnostics);
+    }
+
+    pub fn set_maintenance(&self, maintenance: Arc<crate::maintenance::Maintenance>) {
+        let _ = self.maintenance.set(maintenance);
+    }
+
+    fn maintenance_state(&self) -> Option<crate::maintenance::MaintenanceState> {
+        self.maintenance.get().map(|m| m.get()).filter(|s| s.active)
+    }
+
+    /// Владелец — по базе (роль Owner) или по настройке OWNER_TELEGRAM_ID.
+    async fn is_owner(&self, telegram_id: i64) -> bool {
+        if self.config.owner_telegram_id == Some(telegram_id) {
+            return true;
+        }
+        self.self_user(telegram_id).await.is_some_and(|u| u.role == UserRole::Owner)
+    }
+
+    fn maintenance_html(&self, state: &crate::maintenance::MaintenanceState, l: Lang) -> String {
+        // свой текст владельца — как есть; стандартный — на языке человека
+        let text = match state.message.as_deref().filter(|m| !m.trim().is_empty()) {
+            Some(m) => escape(m),
+            None => tr(l, crate::maintenance::DEFAULT_MESSAGE).to_string(),
+        };
+        format!("🔧 <b>{}</b>\n\n{text}", tr(l, "Технические работы"))
+    }
+
+    /// Идут работы, а пишет не владелец: ответить (не чаще раза в 20 с) и ничего не делать.
+    async fn maintenance_gate(&self, telegram_id: i64, chat: &str, callback_id: Option<&str>) -> bool {
+        let Some(state) = self.maintenance_state() else { return false };
+        if self.is_owner(telegram_id).await {
+            return false;
+        }
+        let l = self.lang(telegram_id).await;
+        if let Some(id) = callback_id {
+            self.answer(id, Some(tr(l, "Идут технические работы."))).await;
+        }
+        let reply = {
+            let mut map = self.maintenance_replies.lock().unwrap_or_else(|e| e.into_inner());
+            let now = std::time::Instant::now();
+            map.retain(|_, at| now.duration_since(*at) < Duration::from_secs(MAINTENANCE_REPLY_SECONDS));
+            map.insert(telegram_id, now).is_none()
+        };
+        if reply {
+            self.send_html(chat, &self.maintenance_html(&state, l), None).await;
+        }
+        true
     }
 
     async fn db<R, F>(&self, f: F) -> anyhow::Result<R>
@@ -206,9 +341,12 @@ impl BotService {
                     tracing::warn!("Telegram {method}: {}", e.0);
                 }
             }
-            // Replace the previous owner-specific /staff command scope as well.
+            // у владельца в меню ещё служебные команды
             if let (Some(owner), None) = (self.config.owner_telegram_id, code) {
-                let _ = self.bot.call_json("setMyCommands", json!({ "commands": commands, "scope": { "type": "chat", "chat_id": owner } })).await;
+                let mut own = commands.as_array().cloned().unwrap_or_default();
+                own.push(json!({ "command": "maintenance", "description": "Технические работы: on / off" }));
+                own.push(json!({ "command": "broadcast", "description": "Рассылка всем пользователям" }));
+                let _ = self.bot.call_json("setMyCommands", json!({ "commands": own, "scope": { "type": "chat", "chat_id": owner } })).await;
             }
         }
     }
@@ -315,7 +453,13 @@ impl BotService {
             if !is_private(chat) {
                 return;
             }
+            // написал сам — значит, бот снова может ему писать
+            let tg = sender.id;
+            let _ = self.db(move |s| s.clear_bot_unreachable(tg)).await;
             if self.restricted_user(sender.id, &chat.id.to_string()).await {
+                return;
+            }
+            if self.maintenance_gate(sender.id, &chat.id.to_string(), None).await {
                 return;
             }
             self.handle_private(m, sender, chat.id).await;
@@ -332,6 +476,9 @@ impl BotService {
         if let (Some(from), Some(chat)) = (cb.from.as_ref(), cb.message.as_ref().and_then(|m| m.chat.as_ref())) {
             if is_private(chat) && self.restricted_user(from.id, &chat.id.to_string()).await {
                 self.answer(&cb.id, None).await;
+                return;
+            }
+            if is_private(chat) && self.maintenance_gate(from.id, &chat.id.to_string(), Some(&cb.id)).await {
                 return;
             }
         }
@@ -376,6 +523,9 @@ impl BotService {
         }
         if command("/settings") || command("/language") {
             self.show_settings(&chat, l).await;
+            return;
+        }
+        if self.capture_broadcast(m, sender.id, chat_id, text).await {
             return;
         }
         if text.is_empty() {
@@ -432,6 +582,11 @@ impl BotService {
             self.handle_role_command(chat, &user, text["/role".len()..].trim()).await;
         } else if lower.starts_with("/beta ") {
             self.handle_beta_command(chat, &user, text["/beta".len()..].trim()).await;
+        } else if (lower == "/maintenance" || lower.starts_with("/maintenance ") || lower.starts_with("/maintenance@")) && user.role == UserRole::Owner {
+            let args = text.split_once(' ').map(|x| x.1.trim()).unwrap_or_default();
+            self.handle_maintenance_command(chat, &user, args).await;
+        } else if (lower == "/broadcast" || lower.starts_with("/broadcast@")) && user.role == UserRole::Owner {
+            self.start_broadcast(chat, sender.id).await;
         } else {
             self.send_unknown(chat, l).await;
         }
@@ -689,11 +844,16 @@ impl BotService {
         let t = &self.theme;
         match result.outcome {
             StartOutcome::AskConfirm => {
+                let header = if result.new_device {
+                    t.header("security", tr(l, "Вход на новом компьютере"), Some(tr(l, "Первый вход в этот аккаунт на этом устройстве")))
+                } else {
+                    t.header("key", tr(l, "Вход в Editor Helper"), Some(tr(l, "Подтвердите, что это вы")))
+                };
                 let html = format!(
                     "{}\n\n{}\n\n<i>{}</i>",
-                    t.header("key", tr(l, "Вход в Editor Helper"), Some(tr(l, "Подтвердите, что это вы"))),
+                    header,
                     self.device_quote(&result, l),
-                    tr(l, "Если вы ничего не запускали — нажмите «Это не я».")
+                    tr(l, "Нажимайте «Да, войти», только если вход начали вы сами. Если вы ничего не запускали — нажмите «Это не я».")
                 );
                 let kb = Theme::keyboard(vec![vec![
                     t.button("success", tr(l, "Да, войти"), &format!("login:yes:{request_id}")),
@@ -702,7 +862,6 @@ impl BotService {
                 self.send_html(chat, &html, Some(kb)).await
             }
             StartOutcome::Confirmed => self.login_confirmed(chat, request_id, l).await,
-            StartOutcome::NeedsNumber => self.send_number_choice(chat, request_id, &result, l).await,
             StartOutcome::DeviceMismatch => {
                 let bound = result
                     .bound_device_label
@@ -822,35 +981,6 @@ impl BotService {
         false
     }
 
-    /// Правильное число прячется среди пяти случайных; видно его только в окне приложения.
-    async fn send_number_choice(&self, chat: &str, request_id: &str, result: &TelegramStartResult, l: Lang) {
-        let correct = result.number.unwrap_or(10);
-        // Генератор не живёт через await: он не Send
-        let choices = {
-            let mut choices = vec![correct];
-            let mut rng = rand::thread_rng();
-            while choices.len() < 6 {
-                let n = rng.gen_range(10..100);
-                if !choices.contains(&n) {
-                    choices.push(n);
-                }
-            }
-            choices.shuffle(&mut rng);
-            choices
-        };
-        let t = &self.theme;
-        let row = |slice: &[i32]| slice.iter().map(|n| button(&n.to_string(), &format!("login:num:{request_id}:{n}"))).collect::<Vec<_>>();
-        let rows = vec![row(&choices[..3]), row(&choices[3..]), vec![t.button("ban", tr(l, "Это не я"), &format!("login:deny:{request_id}"))]];
-        let html = format!(
-            "{}\n\n{}\n\n{}\n\n<i>{}</i>",
-            t.header("security", tr(l, "Подтвердите новое устройство"), Some(tr(l, "Первый вход в этот аккаунт на этом компьютере"))),
-            self.device_quote(result, l),
-            tr(l, "Нажмите число, которое сейчас показано в окне приложения."),
-            tr(l, "Если вы ничего не запускали — нажмите «Это не я» и никому не показывайте числа.")
-        );
-        self.send_html(chat, &html, Some(Theme::keyboard(rows))).await;
-    }
-
     async fn handle_login_callback(&self, cb: &TgCallbackQuery, parts: &[&str], l: Lang) {
         let chat = cb.message.as_ref().and_then(|m| m.chat.as_ref()).map(|c| c.id.to_string()).unwrap_or_default();
         let Some(sender) = cb.from.clone() else { return };
@@ -878,10 +1008,6 @@ impl BotService {
                         self.answer(&cb.id, Some(tr(l, "Вход подтверждён."))).await;
                         self.login_confirmed(&chat, &request_id, l).await;
                     }
-                    StartOutcome::NeedsNumber => {
-                        self.answer(&cb.id, Some(tr(l, "Нужно выбрать число."))).await;
-                        self.send_number_choice(&chat, &request_id, &result, l).await;
-                    }
                     StartOutcome::DeviceMismatch => {
                         self.answer(&cb.id, Some(tr(l, "Вход отклонён."))).await;
                         self.login_failed(&chat, tr(l, "Вход не выполнен"), vec![], &self.unbind_via_support(sender.id, l), Some(self.devices_and_support(l))).await;
@@ -892,32 +1018,6 @@ impl BotService {
                         self.login_failed(&chat, tr(l, "Аккаунт заблокирован"), vec![], tr(l, "Вход невозможен. Если это ошибка — напишите в поддержку."), Some(kb)).await;
                     }
                     _ => self.answer(&cb.id, Some(tr(l, "Запрос устарел. Нажмите «Продолжить через Telegram» в Editor Helper ещё раз."))).await,
-                }
-            }
-            "num" if parts.len() == 4 && parts[3].parse::<i32>().is_ok() => {
-                if !self.ensure_subscribed(&chat, sender.id, &request_id, Some(&cb.id), l).await {
-                    return;
-                }
-                let chosen: i32 = parts[3].parse().unwrap_or(-1);
-                let (rid, tg) = (request_id.clone(), sender.id);
-                let result = self.db(move |s| s.confirm_telegram_number(&rid, tg, chosen)).await.unwrap_or(LoginCodeResult::NotFound);
-                match result {
-                    LoginCodeResult::Confirmed => {
-                        self.answer(&cb.id, Some(tr(l, "Вход подтверждён."))).await;
-                        self.login_confirmed(&chat, &request_id, l).await;
-                    }
-                    LoginCodeResult::WrongCode | LoginCodeResult::Locked => {
-                        self.answer(&cb.id, Some(tr(l, "Неверное число."))).await;
-                        self.login_failed(
-                            &chat,
-                            tr(l, "Неверное число — вход отменён"),
-                            vec![],
-                            tr(l, "Если вы ничего не запускали, никому не показывайте числа. Чтобы войти, нажмите «Продолжить через Telegram» в Editor Helper ещё раз."),
-                            None,
-                        )
-                        .await;
-                    }
-                    LoginCodeResult::NotFound => self.answer(&cb.id, Some(tr(l, "Запрос устарел."))).await,
                 }
             }
             "deny" => {
@@ -951,7 +1051,7 @@ impl BotService {
                 );
                 self.send_html(&chat, &html, Some(self.devices_and_support(l))).await;
             }
-            // В том числе «Да, войти» из старых сообщений: так вход больше не подтверждается
+            // в том числе кнопки с числами из старых сообщений
             _ => self.answer(&cb.id, Some(tr(l, "Эта кнопка устарела. Нажмите «Продолжить через Telegram» в Editor Helper ещё раз."))).await,
         }
     }
@@ -1080,6 +1180,11 @@ impl BotService {
                 self.answer(&cb.id, None).await;
                 self.ask_confirmation(&chat, &actor, from.id, "revoke", num(1).unwrap(), "").await;
             }
+            "mnt" if owner && parts.len() == 3 => {
+                self.answer(&cb.id, None).await;
+                self.maintenance_callback(&chat, &actor, parts[1], parts[2]).await;
+            }
+            "bc" if owner && parts.len() >= 2 => self.broadcast_callback(cb, &chat, &actor, &parts).await,
             "device" if owner && parts.len() == 2 && num(1).is_some() => {
                 self.answer(&cb.id, None).await;
                 self.ask_confirmation(&chat, &actor, from.id, "unbind", num(1).unwrap(), "").await;
@@ -1311,6 +1416,7 @@ impl BotService {
             }
             Some(b) => {
                 let label = b.device_label.filter(|x| !x.trim().is_empty()).unwrap_or_else(|| tr(l, "Устройство").into());
+                let owner = me.role == UserRole::Owner;
                 let html = format!(
                     "{}\n\n{}\n\n<i>{}</i>",
                     t.header("devices", tr(l, "Мои устройства"), Some(tr(l, "К аккаунту привязан один компьютер"))),
@@ -1320,9 +1426,19 @@ impl BotService {
                         t.row("update", tr(l, "Последний вход"), &format!("{} UTC", b.last_seen_at.format("%d.%m.%Y %H:%M"))),
                         id_row,
                     ]),
-                    tr(l, "Сменили компьютер? Напишите в поддержку и укажите ваш Telegram ID — устройство отвяжут вручную, после этого войдите с нового компьютера.")
+                    if owner {
+                        tr(l, "Сменили компьютер? Отвяжите устройство кнопкой ниже и войдите с нового компьютера.")
+                    } else {
+                        tr(l, "Сменили компьютер? Напишите в поддержку и укажите ваш Telegram ID — устройство отвяжут вручную, после этого войдите с нового компьютера.")
+                    }
                 );
-                let kb = Theme::keyboard(vec![vec![t.url_button("support", tr(l, "Написать в поддержку"), eh_shared::links::SUPPORT_URL)], vec![back]]);
+                // владельцу писать в поддержку некому — отвязка с подтверждением, как в карточке пользователя
+                let first = if owner {
+                    t.button("devices", tr(l, "Отвязать устройство"), &format!("device:{uid}"))
+                } else {
+                    t.url_button("support", tr(l, "Написать в поддержку"), eh_shared::links::SUPPORT_URL)
+                };
+                let kb = Theme::keyboard(vec![vec![first], vec![back]]);
                 self.screen(chat, &html, Some(kb)).await;
             }
         }
@@ -1371,9 +1487,10 @@ impl BotService {
                 ),
                 t.button("lock", "Отозвать сессии", &format!("revoke:{}", target.id)),
             ]);
-            if self.db(move |s| s.get_device(tid)).await.ok().flatten().is_some() {
-                rows.push(vec![t.button("devices", "Отвязать устройство", &format!("device:{}", target.id))]);
-            }
+        }
+        // своё устройство владелец тоже отвязывает сам: поддержка — это он же
+        if actor.role == UserRole::Owner && (actor.id == target.id || target.role != UserRole::Owner) && self.db(move |s| s.get_device(tid)).await.ok().flatten().is_some() {
+            rows.push(vec![t.button("devices", "Отвязать устройство", &format!("device:{}", target.id))]);
         }
         rows.push(vec![t.button("back", "Назад", if actor.role == UserRole::Owner { "users" } else { "menu" })]);
         let mut lines = vec![
@@ -1646,4 +1763,205 @@ fn message_link(username: Option<&str>, chat_id: &str, message_id: i64) -> Optio
         return Some(format!("https://t.me/{u}/{message_id}"));
     }
     chat_id.parse::<i64>().ok().filter(|n| *n < 0).map(|n| format!("https://t.me/c/{}/{message_id}", -n - 1_000_000_000_000))
+}
+
+// ---------------------------------------------------------------- технические работы и рассылка
+
+impl BotService {
+    /// /maintenance — состояние; /maintenance on [текст]; /maintenance off. Только Owner.
+    async fn handle_maintenance_command(&self, chat: &str, actor: &AuthUser, args: &str) {
+        let t = &self.theme;
+        let Some(m) = self.maintenance.get().cloned() else {
+            self.send(chat, "Режим технических работ не настроен на этом сервере.", None).await;
+            return;
+        };
+        let (verb, rest) = args.split_once(char::is_whitespace).map(|(a, b)| (a, b.trim())).unwrap_or((args, ""));
+        let switch = match verb.to_lowercase().as_str() {
+            "on" | "вкл" => Some(true),
+            "off" | "выкл" => Some(false),
+            "" => None,
+            _ => {
+                self.send(chat, "Формат: /maintenance on [текст] · /maintenance off · /maintenance", None).await;
+                return;
+            }
+        };
+        let Some(active) = switch else {
+            let s = m.get();
+            let html = format!(
+                "{}\n\n{}\n\n<i>/maintenance on [текст] — включить, /maintenance off — выключить.</i>",
+                t.title("settings", "Технические работы"),
+                if s.active { format!("Включены с {} UTC.\n\n{}", s.since.as_deref().map(short_time).unwrap_or_default(), escape(s.text())) } else { "Выключены: бот работает как обычно.".into() }
+            );
+            self.send_html(chat, &html, None).await;
+            return;
+        };
+        let message = (!rest.is_empty()).then(|| rest.to_string());
+        let state = match m.set(active, message) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!("Maintenance state not saved: {e}");
+                self.send(chat, "⛔ Не удалось сохранить режим работ — ничего не изменилось.", None).await;
+                return;
+            }
+        };
+        let (aid, action) = (actor.id, if active { "maintenance.on" } else { "maintenance.off" });
+        let _ = self.db(move |s| s.add_audit(Some(aid), action, None, Some("bot"))).await;
+        let recipients = self.db({
+            let own = actor.telegram_id;
+            move |s| s.broadcast_recipients(own)
+        })
+        .await
+        .map(|r| r.len())
+        .unwrap_or(0);
+        let (title, body) = if active {
+            ("🔧 Технические работы включены", format!("Пользовательские функции бота остановлены, на сообщения бот отвечает:\n\n{}", self.maintenance_html(&state, Lang::Ru)))
+        } else {
+            ("✅ Технические работы выключены", "Бот снова работает как обычно.".to_string())
+        };
+        let kb = Theme::keyboard(vec![vec![
+            t.button("send", &format!("Уведомить всех ({recipients})"), &format!("mnt:notify:{}", if active { "on" } else { "off" })),
+            t.button("close", "Не уведомлять", "mnt:skip:0"),
+        ]]);
+        self.send_html(chat, &format!("<b>{title}</b>\n\n{body}"), Some(kb)).await;
+    }
+
+    async fn maintenance_callback(&self, chat: &str, actor: &AuthUser, action: &str, value: &str) {
+        let Some(m) = self.maintenance.get() else { return };
+        if action != "notify" {
+            self.send(chat, "Хорошо, пользователи не уведомлены.", None).await;
+            return;
+        }
+        let state = m.get();
+        // кнопка из старого сообщения: режим уже другой — не рассылать противоположное
+        if (value == "on") != state.active {
+            self.send(chat, "Режим работ уже изменился — уведомление не отправлено.", None).await;
+            return;
+        }
+        let html = if state.active {
+            self.maintenance_html(&state, Lang::Ru)
+        } else {
+            "✅ <b>Editor Helper снова работает</b>\n\nТехнические работы завершены. Спасибо за терпение!".to_string()
+        };
+        self.launch_broadcast(chat, actor, BroadcastPayload::Html(html), "maintenance").await;
+    }
+
+    /// /broadcast: дальше бот ждёт сообщение владельца, показывает его как будет у людей и
+    /// отправляет только после подтверждения.
+    async fn start_broadcast(&self, chat: &str, telegram_id: i64) {
+        let until = std::time::Instant::now() + Duration::from_secs(DRAFT_MINUTES * 60);
+        self.drafts.lock().unwrap_or_else(|e| e.into_inner()).insert(telegram_id, Draft::Awaiting { until });
+        let html = format!(
+            "{}\n\n{}\n\n<i>{}</i>",
+            self.theme.title("send", "Рассылка"),
+            "Отправьте сообщение для всех пользователей бота: текст с форматированием или картинку с подписью. Перед отправкой я покажу, как оно будет выглядеть, и спрошу подтверждение.",
+            "/cancel — отменить. Черновик действует 15 минут."
+        );
+        self.send_html(chat, &html, None).await;
+    }
+
+    /// Сообщение владельца, когда бот ждёт текст рассылки. true — сообщение забрано.
+    async fn capture_broadcast(&self, m: &TgMessage, telegram_id: i64, chat_id: i64, text: &str) -> bool {
+        let waiting = {
+            let mut drafts = self.drafts.lock().unwrap_or_else(|e| e.into_inner());
+            match drafts.get(&telegram_id) {
+                Some(Draft::Awaiting { until }) if *until > std::time::Instant::now() => true,
+                Some(Draft::Awaiting { .. }) => {
+                    drafts.remove(&telegram_id);
+                    false
+                }
+                _ => false,
+            }
+        };
+        if !waiting {
+            return false;
+        }
+        // повторная проверка роли: черновик мог пережить снятие прав
+        if !self.is_owner(telegram_id).await {
+            self.drafts.lock().unwrap_or_else(|e| e.into_inner()).remove(&telegram_id);
+            return false;
+        }
+        let chat = chat_id.to_string();
+        if text.starts_with('/') {
+            if text.eq_ignore_ascii_case("/cancel") || text.eq_ignore_ascii_case("/broadcast") {
+                self.drafts.lock().unwrap_or_else(|e| e.into_inner()).remove(&telegram_id);
+                self.send(&chat, "Рассылка отменена.", None).await;
+                return true;
+            }
+            self.send(&chat, "Жду сообщение для рассылки (не команду). /cancel — отменить.", None).await;
+            return true;
+        }
+        let token = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let until = std::time::Instant::now() + Duration::from_secs(DRAFT_MINUTES * 60);
+        self.drafts.lock().unwrap_or_else(|e| e.into_inner()).insert(telegram_id, Draft::Ready { chat: chat_id, message_id: m.message_id, token: token.clone(), until });
+        let recipients = self.db(move |s| s.broadcast_recipients(Some(telegram_id))).await.map(|r| r.len()).unwrap_or(0);
+        // предпросмотр — та же копия, что получат люди
+        let preview = self.bot.call_json("copyMessage", json!({ "chat_id": chat_id, "from_chat_id": chat_id, "message_id": m.message_id })).await;
+        if let Err(e) = preview {
+            self.drafts.lock().unwrap_or_else(|e| e.into_inner()).remove(&telegram_id);
+            self.send(&chat, &format!("⛔ Это сообщение нельзя разослать: {}", e.0), None).await;
+            return true;
+        }
+        let t = &self.theme;
+        let kb = Theme::keyboard(vec![vec![t.button("send", &format!("Отправить всем ({recipients})"), &format!("bc:send:{token}")), t.button("close", "Отмена", "bc:cancel")]]);
+        let html = format!("{}\n\nВыше — так сообщение увидят пользователи. Получателей: <b>{recipients}</b>.", t.title("send", "Предпросмотр рассылки"));
+        self.send_html(&chat, &html, Some(kb)).await;
+        true
+    }
+
+    async fn broadcast_callback(&self, cb: &TgCallbackQuery, chat: &str, actor: &AuthUser, parts: &[&str]) {
+        let Some(tg) = cb.from.as_ref().map(|f| f.id) else { return };
+        let draft = self.drafts.lock().unwrap_or_else(|e| e.into_inner()).remove(&tg);
+        match (parts[1], draft) {
+            ("send", Some(Draft::Ready { chat: from_chat, message_id, token, until })) if parts.get(2) == Some(&token.as_str()) && until > std::time::Instant::now() => {
+                self.answer(&cb.id, Some("Рассылка начата.")).await;
+                self.launch_broadcast(chat, actor, BroadcastPayload::Copy { from_chat, message_id }, "message").await;
+            }
+            ("cancel", _) => {
+                self.answer(&cb.id, Some("Отменено.")).await;
+                self.send(chat, "Рассылка отменена.", None).await;
+            }
+            _ => self.answer(&cb.id, Some("Черновик устарел. Начните заново: /broadcast")).await,
+        }
+    }
+
+    /// Рассылка в фоне: бот продолжает отвечать; по окончании владельцу приходит итог.
+    async fn launch_broadcast(&self, chat: &str, actor: &AuthUser, payload: BroadcastPayload, kind: &'static str) {
+        use std::sync::atomic::Ordering;
+        if self.broadcasting.swap(true, Ordering::SeqCst) {
+            self.send(chat, "⛔ Уже идёт рассылка — дождитесь её итога.", None).await;
+            return;
+        }
+        let own = actor.telegram_id;
+        let recipients = match self.db(move |s| s.broadcast_recipients(own)).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.broadcasting.store(false, Ordering::SeqCst);
+                tracing::error!("Broadcast recipients: {e}");
+                self.send(chat, "⛔ Не удалось получить список получателей.", None).await;
+                return;
+            }
+        };
+        self.send(chat, &format!("📤 Отправляю {} получателям…", recipients.len()), None).await;
+        let (bot, identity, flag, chat, aid) = (self.bot.clone(), self.identity.clone(), self.broadcasting.clone(), chat.to_string(), actor.id);
+        let pause = if cfg!(test) || self.config.telegram_api_base.starts_with("http://127.") { Duration::from_millis(1) } else { Duration::from_millis(35) };
+        tokio::spawn(async move {
+            let id2 = identity.clone();
+            let report = deliver(&bot, &identity, &recipients, &payload, pause).await;
+            flag.store(false, Ordering::SeqCst);
+            let details = format!("{kind}: {} of {}, failed {}, unreachable {}", report.delivered, report.total, report.failed, report.unreachable);
+            let _ = id2.run(move |s| s.add_audit(Some(aid), "bot.broadcast", None, Some(&details))).await;
+            let text = format!(
+                "✅ <b>Рассылка завершена</b>\n\nДоставлено: <b>{}</b> из {}\nНе доставлено: <b>{}</b>{}",
+                report.delivered,
+                report.total,
+                report.failed,
+                if report.unreachable > 0 { format!(" (из них бот заблокирован или аккаунт удалён: {})", report.unreachable) } else { String::new() }
+            );
+            let _ = bot.send_html(&chat, &text, None, None, None).await;
+        });
+    }
+}
+
+fn short_time(iso: &str) -> String {
+    iso.get(..16).map(|s| s.replace('T', " ")).unwrap_or_else(|| iso.to_string())
 }

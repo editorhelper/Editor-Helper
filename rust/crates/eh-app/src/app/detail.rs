@@ -2,6 +2,7 @@
 //! ведёт общий менеджер: страница только показывает состояние задачи, поэтому уход в
 //! другой раздел задачу не прерывает, а возвращение показывает её ход.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -19,6 +20,32 @@ use eh_client::requirements::{self, Check, EditorInstall, Requirement};
 use super::{download_folder, post, App};
 use crate::strings::{is_russian, l};
 use crate::{DetailData, DetailFact, LinkItem, VersionChoice};
+
+/// Модели списков страницы программы, пережившие перерисовку.
+#[derive(Default)]
+pub struct DetailModels {
+    facts: Kept<DetailFact>,
+    tags: Kept<SharedString>,
+    links: Kept<LinkItem>,
+    others: Kept<VersionChoice>,
+    versions: Kept<VersionChoice>,
+}
+
+type Kept<T> = RefCell<Option<(Vec<T>, ModelRc<T>)>>;
+
+/// Та же модель, пока содержимое прежнее: страница перерисовывается на каждый шаг задачи,
+/// и новая модель заново создавала бы элементы списка с анимацией появления (теги мигали).
+fn stable<T: Clone + PartialEq + 'static>(slot: &Kept<T>, items: Vec<T>) -> ModelRc<T> {
+    let mut slot = slot.borrow_mut();
+    if let Some((old, model)) = slot.as_ref() {
+        if *old == items {
+            return model.clone();
+        }
+    }
+    let model = ModelRc::new(VecModel::from(items.clone()));
+    *slot = Some((items, model.clone()));
+    model
+}
 
 fn t(ru: &str, en: &str) -> String {
     if is_russian() {
@@ -175,10 +202,11 @@ impl App {
         let several = packages.len() > 1;
         let labels = card_versions::package_labels(card);
 
+        let texts = card.shown();
         let mut data = DetailData {
             id: card.id.clone().into(),
             title: card.title.clone().into(),
-            author: match card.author.as_deref().filter(|a| !a.trim().is_empty()) {
+            author: match texts.author.filter(|a| !a.trim().is_empty()) {
                 Some(a) => format!("{} {a}", t("Автор:", "by")),
                 None => match card_versions::shown_application(card) {
                     a if a.is_empty() => t("Программа", "Program").to_string(),
@@ -186,8 +214,8 @@ impl App {
                 },
             }
             .into(),
-            description: eh_client::format::plain_text(&card.description).into(),
-            long_description: eh_client::format::plain_text(card.long_description.as_deref().unwrap_or_default()).into(),
+            description: eh_client::format::plain_text(texts.description).into(),
+            long_description: eh_client::format::plain_text(texts.long_description.unwrap_or_default()).into(),
             kind: card_versions::type_name(card.resource_type()).into(),
             application: card_versions::shown_application(card).into(),
             version: if several { Self::versions_caption(card) } else { card_versions::version_caption(card) }.into(),
@@ -215,7 +243,7 @@ impl App {
         let mut facts = vec![
             (l("File Name"), value(file_name)),
             (l("File Size"), eh_client::format::file_size(file_size)),
-            (l("Category"), value(Some(card.category.clone()))),
+            (l("Category"), value(Some(texts.category.to_string()))),
         ];
         if !card.supported_versions.is_empty() {
             facts.push((l("Supported Versions"), card.supported_versions.join(", ")));
@@ -241,19 +269,23 @@ impl App {
         facts.push((l("Updated"), date(card.updated_at)));
         facts.push((l("License"), if card.is_free { l("Free") } else { l("Paid") }));
         facts.push((l("Checksum"), value(card.checksum.clone())));
-        data.facts =
-            ModelRc::new(VecModel::from(facts.into_iter().map(|(label, value)| DetailFact { label: label.into(), value: value.into() }).collect::<Vec<_>>()));
-        data.tags = ModelRc::new(VecModel::from(card.tags.iter().map(|tag| SharedString::from(format!("#{tag}"))).collect::<Vec<_>>()));
+        let models = &self.detail_models;
+        data.facts = stable(&models.facts, facts.into_iter().map(|(label, value)| DetailFact { label: label.into(), value: value.into() }).collect());
+        data.tags = stable(&models.tags, texts.tags.iter().map(|tag| SharedString::from(format!("#{tag}"))).collect());
+        // ссылка на файл в хранилище — служебная: пользователю её не показываем
         let mut links: Vec<LinkItem> = card
             .links
             .iter()
-            .filter(|x| eh_client::updates::is_safe_web_url(&x.url))
-            .map(|x| LinkItem { title: x.label.clone().into(), url: x.url.clone().into() })
+            .filter(|x| eh_client::updates::is_safe_web_url(&x.url) && !eh_client::card_versions::is_storage_link(&x.url))
+            .map(|x| LinkItem { title: x.shown_label().into(), url: x.url.clone().into() })
             .collect();
-        if let Some(doc) = card.documentation_url.as_deref().filter(|u| eh_client::updates::is_safe_web_url(u)) {
+        // та же страница уже есть среди ссылок карточки — второй кнопки не нужно
+        let same = |a: &str, b: &str| a.trim().trim_end_matches('/').eq_ignore_ascii_case(b.trim().trim_end_matches('/'));
+        let listed = |u: &str| card.links.iter().any(|x| same(&x.url, u));
+        if let Some(doc) = card.documentation_url.as_deref().filter(|u| eh_client::updates::is_safe_web_url(u) && !listed(u)) {
             links.push(LinkItem { title: t("Документация", "Documentation").into(), url: doc.into() });
         }
-        data.links = ModelRc::new(VecModel::from(links));
+        data.links = stable(&models.links, links);
         let mut others: Vec<VersionChoice> = d
             .others
             .iter()
@@ -277,8 +309,8 @@ impl App {
                 },
             );
         }
-        data.others = ModelRc::new(VecModel::from(others));
-        data.versions = ModelRc::new(VecModel::from(if several {
+        data.others = stable(&models.others, others);
+        data.versions = stable(&models.versions, if several {
             packages
                 .iter()
                 .enumerate()
@@ -292,7 +324,7 @@ impl App {
                 .collect()
         } else {
             vec![]
-        }));
+        });
 
         data.cancel_label = l("Cancel").into();
         data.cancel_enabled = true;
@@ -324,6 +356,7 @@ impl App {
             data.busy = true;
             data.primary_enabled = false;
             data.primary_label = match job.kind {
+                _ if job.status.stage == InstallStage::Queued => t("В очереди…", "Queued…"),
                 JobKind::Package => t("Установка…", "Installing…"),
                 JobKind::Download => t("Скачивание…", "Downloading…"),
                 JobKind::Uninstall => t("Удаление…", "Uninstalling…"),
@@ -331,8 +364,14 @@ impl App {
             .into();
             data.cancel_enabled = !job.cancel_requested;
             // Пока работает установщик (деинсталлятор) Windows, отмена лишь прекращает ожидание: подписываем честно
-            data.cancel_label =
-                if job.status.stage == InstallStage::Waiting || job.kind == JobKind::Uninstall { t("Не ждать", "Stop waiting") } else { l("Cancel") }.into();
+            data.cancel_label = if job.status.stage == InstallStage::Queued {
+                t("Убрать из очереди", "Remove from queue")
+            } else if job.status.stage == InstallStage::Waiting || job.kind == JobKind::Uninstall {
+                t("Не ждать", "Stop waiting")
+            } else {
+                l("Cancel")
+            }
+            .into();
             data.message = if job.waiting_for_user {
                 t("Ждём вашего решения в окне подтверждения", "Waiting for your decision in the confirmation window")
             } else {
@@ -522,7 +561,7 @@ impl App {
                 self.open_auth();
                 return;
             }
-            self.installs.start_package(target);
+            self.start_install(target);
             self.render_detail();
             return;
         }
@@ -777,7 +816,7 @@ pub async fn choose_installer(candidates: Vec<PathBuf>, root: PathBuf) -> Option
 pub enum AfterCheck {
     Primary,
     Secondary,
-    /// Быстрая установка с карточки или из «Установлено»: (карточка, версия)
+    /// Быстрая установка с карточки: (карточка, версия)
     Quick(Box<(Resource, Resource)>),
 }
 
@@ -863,7 +902,7 @@ impl App {
         }
     }
 
-    /// «Установить» / «Переустановить» без страницы программы (карточка, «Установлено»):
+    /// «Установить» / «Переустановить» без страницы программы (быстрые действия карточки):
     /// те же проверки, что у кнопки страницы — вход, нужная программа, подтверждение запуска.
     pub fn request_install(self: &Rc<Self>, card: Resource, target: Resource) {
         if self.card_busy(&card) {
@@ -883,9 +922,32 @@ impl App {
         if self.card_busy(&card) {
             return;
         }
-        self.installs.start_package(target);
+        self.start_install(target);
         self.refresh_card_labels();
         self.render_detail();
+    }
+
+    /// Запуск установки; если пользователь поставил её в очередь за редактором — после него.
+    fn start_install(self: &Rc<Self>, target: Resource) {
+        let after = self.queue_after.borrow_mut().take().filter(|(id, _)| *id == target.id).map(|(_, after)| after).unwrap_or_default();
+        self.installs.start_package_after(target, after);
+    }
+
+    /// Версия редактора из каталога, которая прямо сейчас ставится (или ждёт очереди) и
+    /// подходит под требование: (id задачи, название).
+    fn editor_in_queue(&self, req: &Requirement) -> Option<(String, String)> {
+        let (card, _) = self.editor_card(&Requirement { versions: Default::default(), ..req.clone() })?;
+        card.install_packages().iter().find_map(|p| {
+            let v = p.version.as_deref()?.trim().to_string();
+            let n = eh_client::install::detector::parse_version(Some(&v));
+            let install = EditorInstall { label: Some(v), year: n.map(|n| n[0]).filter(|y| *y >= 1990), number: n, ..Default::default() };
+            if req.versions.accepts(&install) == Some(false) {
+                return None;
+            }
+            let variant = card.for_package(p);
+            let job = self.installs.find(&variant.id).filter(|j| j.running && j.kind == JobKind::Package)?;
+            Some((job.resource_id, job.title))
+        })
     }
 
     /// Версии редактора из каталога, которые Editor Helper считает установленными.
@@ -947,6 +1009,29 @@ impl App {
                 app.show_detail(card, package);
             }
         };
+        // нужный редактор уже ставится из каталога: можно встать в очередь за ним
+        let queued_editor = if matches!(result, Check::Missing | Check::Incompatible(_)) { self.editor_in_queue(&req) } else { None };
+        if let Some((job_id, job_title)) = queued_editor {
+            let target = target_id.to_string();
+            self.ask_with_icon(
+                "missing",
+                &t("Поставить в очередь?", "Add to the queue?"),
+                &t(
+                    &format!("Для установки {kind_of} требуется {}. «{job_title}» сейчас устанавливается.\n\nУстановка начнётся сама, когда «{job_title}» будет установлена. Если она не установится, установка не начнётся.", req.title),
+                    &format!("Installing {kind_of} requires {}. “{job_title}” is being installed right now.\n\nThe installation will start by itself once “{job_title}” is installed. If that fails, it will not start.", req.title),
+                ),
+                &t("Поставить в очередь", "Add to queue"),
+                &l("Cancel"),
+                "",
+                move |app, answer| {
+                    if answer == "ok" {
+                        *app.queue_after.borrow_mut() = Some((target, vec![job_id]));
+                        app.after_check(then);
+                    }
+                },
+            );
+            return;
+        }
         match result {
             Check::NotRequired | Check::Ready(_) => self.after_check(then),
             Check::Missing => {

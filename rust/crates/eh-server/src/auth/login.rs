@@ -3,19 +3,22 @@
 //! Приложение начинает вход со своим идентификатором устройства. Человек жмёт Start в
 //! боте, бот спрашивает «Войти? Да / Нет», а сервер и при Start, и при «Да» решает по
 //! привязке устройства: совпало или не привязано — хватает «Да»; привязано к другому —
-//! отказ без кнопки; первая привязка привилегированного аккаунта — выбор числа из окна
-//! приложения. Завершить вход может только устройство, которое его начало.
+//! отказ без кнопки. Личность подтверждает Telegram (отправитель нажатия). Завершить вход
+//! может только устройство, которое его начало.
+//!
+//! Подтверждения выбором числа нет и не будет без прямого разрешения владельца.
 
 use anyhow::{bail, Result};
 use chrono::{Duration, Utc};
 use rusqlite::{params, OptionalExtension, Transaction};
 
-use super::identity::{clean_device_label, create_session, random_number, same_hash, IdentityStore};
+use super::identity::{clean_device_label, create_session, same_hash, IdentityStore};
 use super::models::*;
 use crate::time::{format_o, now_o, parse_any};
 
-/// Одна попытка на выбор числа: промах отменяет вход.
-pub const MAX_NUMBER_ATTEMPTS: i64 = 1;
+/// Использованные и отклонённые запросы входа хранятся недолго: «Это не я» действует
+/// NOT_ME_UNBIND_MINUTES после входа, потом запрос удаляется.
+const USED_CHALLENGE_MINUTES: i64 = 15;
 /// Сколько минут после входа «Это не я» ещё отвязывает устройство этого входа.
 pub const NOT_ME_UNBIND_MINUTES: i64 = 10;
 
@@ -23,13 +26,11 @@ struct AccountView {
     user_id: Option<i64>,
     blocked: bool,
     binding: Option<DeviceBinding>,
-    privileged: bool,
 }
 
 #[derive(PartialEq)]
 enum Decision {
     Ask,
-    StepUp,
     Mismatch,
     Blocked,
 }
@@ -38,6 +39,11 @@ fn purge_stale(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     let challenge_cutoff = format_o(Utc::now() - Duration::hours(1));
     let session_cutoff = format_o(Utc::now() - Duration::days(7));
     c.execute("DELETE FROM telegram_auth_challenges WHERE expires_at < ?1", [&challenge_cutoff])?;
+    let used_cutoff = format_o(Utc::now() - Duration::minutes(USED_CHALLENGE_MINUTES));
+    c.execute(
+        "DELETE FROM telegram_auth_challenges WHERE (consumed_at IS NOT NULL AND consumed_at < ?1) OR (declined_at IS NOT NULL AND declined_at < ?1)",
+        [&used_cutoff],
+    )?;
     c.execute("DELETE FROM login_challenges WHERE expires_at < ?1", [&challenge_cutoff])?;
     c.execute("DELETE FROM sessions WHERE expires_at < ?1 OR (revoked_at IS NOT NULL AND revoked_at < ?1)", [&session_cutoff])?;
     Ok(())
@@ -90,24 +96,12 @@ fn confirm(
 
 impl IdentityStore {
     fn lookup_account(&self, tx: &Transaction<'_>, telegram_id: i64) -> rusqlite::Result<AccountView> {
-        let mut view = AccountView { user_id: None, blocked: false, binding: None, privileged: self.owner_telegram_id == Some(telegram_id) };
-        let row = tx
-            .query_row("SELECT id,is_blocked,role,is_beta_tester FROM users WHERE telegram_id=?1", [telegram_id], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?))
-            })
-            .optional()?;
-        if let Some((id, blocked, role, beta)) = row {
+        let mut view = AccountView { user_id: None, blocked: false, binding: None };
+        let id: Option<i64> = tx.query_row("SELECT id FROM users WHERE telegram_id=?1", [telegram_id], |r| r.get(0)).optional()?;
+        if let Some(id) = id {
             view.user_id = Some(id);
-            let _ = blocked;
             view.blocked = super::access::effective(tx, id)?.status != super::access::UserStatus::Active;
-            if role != "User" || beta.unwrap_or(0) != 0 {
-                view.privileged = true;
-            }
             view.binding = binding(tx, id)?;
-            let roles: i64 = tx.query_row("SELECT COUNT(*) FROM user_roles WHERE user_id=?1", [id], |r| r.get(0))?;
-            if roles > 0 {
-                view.privileged = true;
-            }
         }
         Ok(view)
     }
@@ -116,13 +110,9 @@ impl IdentityStore {
         if account.blocked {
             return Decision::Blocked;
         }
-        if let Some(b) = &account.binding {
-            return if same_hash(Some(&b.device_id_hash), Some(device_hash)) { Decision::Ask } else { Decision::Mismatch };
-        }
-        if self.step_up_privileged && account.privileged {
-            Decision::StepUp
-        } else {
-            Decision::Ask
+        match &account.binding {
+            Some(b) if !same_hash(Some(&b.device_id_hash), Some(device_hash)) => Decision::Mismatch,
+            _ => Decision::Ask,
         }
     }
 
@@ -168,12 +158,12 @@ impl IdentityStore {
             let tx = c.transaction()?;
             let row = tx
                 .query_row(
-                    "SELECT telegram_id,device_hash,device_label,request_ip,match_number FROM telegram_auth_challenges WHERE request_id=?1 AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL AND expires_at>?2",
+                    "SELECT telegram_id,device_hash,device_label,request_ip FROM telegram_auth_challenges WHERE request_id=?1 AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL AND expires_at>?2",
                     params![request_id, now_o()],
-                    |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<i32>>(4)?)),
+                    |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?)),
                 )
                 .optional()?;
-            let Some((owner_of_request, device_hash, device_label, request_ip, existing_number)) = row else {
+            let Some((owner_of_request, device_hash, device_label, request_ip)) = row else {
                 return Ok(TelegramStartResult::of(StartOutcome::NotFound));
             };
             // Запрос уже взял в работу другой пользователь
@@ -204,18 +194,13 @@ impl IdentityStore {
                 }
                 _ => {}
             }
-            // Для StepUp загадываем число; повторный Start даёт то же
-            let number = if decision == Decision::StepUp { Some(existing_number.unwrap_or_else(|| random_number(10, 100))) } else { None };
+            let new_device = account.binding.is_none();
             tx.execute(
-                "UPDATE telegram_auth_challenges SET telegram_id=?1,username=?2,first_name=?3,bot_chat_id=?4,match_number=?5 WHERE request_id=?6 AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL",
-                params![telegram_id, username, first_name, chat_id, number, request_id],
+                "UPDATE telegram_auth_challenges SET telegram_id=?1,username=?2,first_name=?3,bot_chat_id=?4 WHERE request_id=?5 AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL",
+                params![telegram_id, username, first_name, chat_id, request_id],
             )?;
             tx.commit()?;
-            Ok(if decision == Decision::StepUp {
-                TelegramStartResult { number, device_label, ..TelegramStartResult::of(StartOutcome::NeedsNumber) }
-            } else {
-                TelegramStartResult { device_label, ..TelegramStartResult::of(StartOutcome::AskConfirm) }
-            })
+            Ok(TelegramStartResult { device_label, new_device, ..TelegramStartResult::of(StartOutcome::AskConfirm) })
         })
     }
 
@@ -223,24 +208,20 @@ impl IdentityStore {
     pub fn confirm_telegram_login(&self, request_id: &str, telegram_id: i64) -> Result<TelegramStartResult> {
         self.with_conn(|c| {
             let tx = c.transaction()?;
-            type Row = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<i32>);
+            type Row = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
             let row: Option<Row> = tx
                 .query_row(
-                    "SELECT username,first_name,bot_chat_id,device_hash,device_label,match_number FROM telegram_auth_challenges WHERE request_id=?1 AND telegram_id=?2 AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL AND expires_at>?3",
+                    "SELECT username,first_name,bot_chat_id,device_hash,device_label FROM telegram_auth_challenges WHERE request_id=?1 AND telegram_id=?2 AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL AND expires_at>?3",
                     params![request_id, telegram_id, now_o()],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
-            let Some((username, first_name, chat_id, device_hash, device_label, existing_number)) = row else {
+            let Some((username, first_name, chat_id, device_hash, device_label)) = row else {
                 return Ok(TelegramStartResult::of(StartOutcome::NotFound));
             };
             let Some(device_hash) = device_hash.filter(|d| !d.is_empty()) else {
                 return Ok(TelegramStartResult::of(StartOutcome::NotFound));
             };
-            // Запрос уже ждёт число: кнопкой «Да» его не подтвердить
-            if existing_number.is_some() {
-                return Ok(TelegramStartResult { number: existing_number, device_label, ..TelegramStartResult::of(StartOutcome::NeedsNumber) });
-            }
             let account = self.lookup_account(&tx, telegram_id)?;
             match self.decide(&account, &device_hash) {
                 Decision::Blocked => {
@@ -258,13 +239,6 @@ impl IdentityStore {
                         ..TelegramStartResult::of(StartOutcome::DeviceMismatch)
                     })
                 }
-                Decision::StepUp => {
-                    // Права аккаунта выросли между Start и «Да»: теперь нужно число
-                    let number = random_number(10, 100);
-                    tx.execute("UPDATE telegram_auth_challenges SET match_number=?1 WHERE request_id=?2", params![number, request_id])?;
-                    tx.commit()?;
-                    Ok(TelegramStartResult { number: Some(number), device_label, ..TelegramStartResult::of(StartOutcome::NeedsNumber) })
-                }
                 Decision::Ask => {
                     confirm(&tx, request_id, telegram_id, username.as_deref(), first_name.as_deref(), chat_id.as_deref())?;
                     tx.commit()?;
@@ -274,67 +248,35 @@ impl IdentityStore {
         })
     }
 
-    /// Человек нажал число в боте. Попытка одна.
-    pub fn confirm_telegram_number(&self, request_id: &str, telegram_id: i64, chosen: i32) -> Result<LoginCodeResult> {
-        self.with_conn(|c| {
-            let tx = c.transaction()?;
-            let row = tx
-                .query_row(
-                    "SELECT match_number,attempts,username,first_name,bot_chat_id FROM telegram_auth_challenges WHERE request_id=?1 AND telegram_id=?2 AND match_number IS NOT NULL AND consumed_at IS NULL AND confirmed_at IS NULL AND declined_at IS NULL AND expires_at>?3",
-                    params![request_id, telegram_id, now_o()],
-                    |r| Ok((r.get::<_, i32>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?)),
-                )
-                .optional()?;
-            let Some((expected, attempts, username, first_name, chat_id)) = row else { return Ok(LoginCodeResult::NotFound) };
-            if attempts >= MAX_NUMBER_ATTEMPTS {
-                return Ok(LoginCodeResult::Locked);
-            }
-            if chosen != expected {
-                tx.execute(
-                    "UPDATE telegram_auth_challenges SET attempts=attempts+1,declined_at=?1,decline_reason='wrong_number' WHERE request_id=?2",
-                    params![now_o(), request_id],
-                )?;
-                audit(&tx, None, "telegram.login.wrong_number", &telegram_id.to_string(), None)?;
-                tx.commit()?;
-                return Ok(LoginCodeResult::WrongCode);
-            }
-            confirm(&tx, request_id, telegram_id, username.as_deref(), first_name.as_deref(), chat_id.as_deref())?;
-            tx.commit()?;
-            Ok(LoginCodeResult::Confirmed)
-        })
-    }
-
     /// Состояние входа только для устройства, которое его начало.
     pub fn get_telegram_login_state(&self, request_id: &str, device_hash: &str) -> Result<Option<TelegramLoginState>> {
         self.with_conn(|c| {
-            type Row = (Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i32>, Option<i64>);
+            type Row = (Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>);
             let row: Option<Row> = c
                 .query_row(
-                    "SELECT device_hash,expires_at,consumed_at,confirmed_at,declined_at,decline_reason,match_number,telegram_id FROM telegram_auth_challenges WHERE request_id=?1",
+                    "SELECT device_hash,expires_at,consumed_at,confirmed_at,declined_at,decline_reason,telegram_id FROM telegram_auth_challenges WHERE request_id=?1",
                     [request_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
                 )
                 .optional()?;
-            let Some((stored, expires, consumed, confirmed, declined, reason, number, tg)) = row else { return Ok(None) };
+            let Some((stored, expires, consumed, confirmed, declined, reason, tg)) = row else { return Ok(None) };
             if !same_hash(stored.as_deref(), Some(device_hash)) {
                 return Ok(None);
             }
             let expires = parse_any(&expires).unwrap_or_else(Utc::now);
-            let state = |status: &'static str, number: Option<i32>, reason: Option<String>| TelegramLoginState { status, number, reason, expires_at: expires };
+            let state = |status: &'static str, reason: Option<String>| TelegramLoginState { status, reason, expires_at: expires };
             Ok(Some(if consumed.is_some() {
-                state("expired", None, None)
+                state("expired", None)
             } else if declined.is_some() {
-                state("declined", None, Some(reason.unwrap_or_else(|| "user_declined".into())))
+                state("declined", Some(reason.unwrap_or_else(|| "user_declined".into())))
             } else if expires <= Utc::now() {
-                state("expired", None, None)
+                state("expired", None)
             } else if confirmed.is_some() {
-                state("confirmed", None, None)
-            } else if number.is_some() && tg.is_some() {
-                state("number", number, None)
+                state("confirmed", None)
             } else if tg.is_some() {
-                state("confirm", None, None)
+                state("confirm", None)
             } else {
-                state("waiting", None, None)
+                state("waiting", None)
             }))
         })
     }

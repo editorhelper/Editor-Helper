@@ -5,6 +5,7 @@
 pub mod args;
 pub mod embedded;
 pub mod engine;
+pub mod lang;
 pub mod manifest;
 pub mod online;
 pub mod path_safe;

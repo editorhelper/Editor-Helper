@@ -13,6 +13,8 @@
 //! Поэтому сам `EditorHelper_Setup.exe` не нужно пересобирать к каждому выпуску: он
 //! ставит то, что опубликовано позже него.
 
+use eh_shared::lang::t;
+use eh_shared::tf;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -84,31 +86,39 @@ fn client(timeout: Option<Duration>) -> Result<reqwest::blocking::Client, String
     if let Some(t) = timeout {
         b = b.timeout(t);
     }
-    b.build().map_err(|e| format!("Не удалось подготовить соединение: {e}"))
+    b.build().map_err(|e| tf!("Не удалось подготовить соединение: {e}", "Could not prepare the connection: {e}"))
 }
 
 fn network(e: reqwest::Error) -> String {
     if e.is_timeout() {
-        "Сервер GitHub не ответил вовремя. Проверьте подключение к интернету и повторите.".into()
+        t(
+            "Сервер GitHub не ответил вовремя. Проверьте подключение к интернету и повторите.",
+            "The GitHub server did not respond in time. Check your internet connection and try again.",
+        )
+        .into()
     } else if e.is_connect() {
-        "Нет связи с GitHub. Проверьте подключение к интернету (и прокси, если он используется) и повторите.".into()
+        t(
+            "Нет связи с GitHub. Проверьте подключение к интернету (и прокси, если он используется) и повторите.",
+            "No connection to GitHub. Check your internet connection (and the proxy, if you use one) and try again.",
+        )
+        .into()
     } else {
-        format!("Ошибка сети: {}", e.without_url())
+        tf!("Ошибка сети: {}", "Network error: {}", e.without_url())
     }
 }
 
 fn network_io(e: std::io::Error) -> String {
-    format!("Соединение с GitHub оборвалось: {e}. Повторите.")
+    tf!("Соединение с GitHub оборвалось: {e}. Повторите.", "The connection to GitHub was lost: {e}. Try again.")
 }
 
 /// Выбор файлов из ответа GitHub: установщик и его `.sha256`, `.sig` — все три обязательны.
 fn pick(release: GhRelease) -> Result<Release, String> {
     if release.draft || release.prerelease {
-        return Err("Последний релиз на GitHub не является стабильным.".into());
+        return Err(t("Последний релиз на GitHub не является стабильным.", "The latest release on GitHub is not a stable one.").into());
     }
     let version = SemVer::parse(&release.tag_name)
         .filter(|v| v.pre_release.is_none())
-        .ok_or_else(|| format!("Непонятная версия последнего релиза: «{}».", release.tag_name))?
+        .ok_or_else(|| tf!("Непонятная версия последнего релиза: «{}».", "Cannot understand the version of the latest release: “{}”.", release.tag_name))?
         .to_string();
     let exact = format!("EditorHelper-Setup-{version}.exe");
     let installer = release
@@ -121,16 +131,19 @@ fn pick(release: GhRelease) -> Result<Release, String> {
                 l.starts_with("editorhelper-setup-") && l.ends_with(".exe")
             })
         })
-        .ok_or_else(|| format!("В релизе {version} нет установщика Editor Helper."))?;
+        .ok_or_else(|| tf!("В релизе {version} нет установщика Editor Helper.", "Release {version} has no Editor Helper installer."))?;
     let sibling = |suffix: &str| {
         release.assets.iter().find(|a| a.name.eq_ignore_ascii_case(&format!("{}{suffix}", installer.name))).map(|a| a.browser_download_url.clone())
     };
     let (Some(checksum_url), Some(signature_url)) = (sibling(".sha256"), sibling(".sig")) else {
-        return Err(format!("В релизе {version} нет контрольной суммы или подписи установщика — устанавливать его небезопасно."));
+        return Err(tf!(
+            "В релизе {version} нет контрольной суммы или подписи установщика — устанавливать его небезопасно.",
+            "Release {version} has no installer checksum or signature — installing it is not safe."
+        ));
     };
     for url in [&installer.browser_download_url, &checksum_url, &signature_url] {
         if !allowed_url(url) {
-            return Err("Релиз содержит небезопасную ссылку на файл.".into());
+            return Err(t("Релиз содержит небезопасную ссылку на файл.", "The release contains an unsafe file link.").into());
         }
     }
     Ok(Release {
@@ -155,7 +168,11 @@ fn select(releases: Vec<GhRelease>, floor: Option<&SemVer>) -> Result<Release, S
     let mut stable: Vec<(SemVer, GhRelease)> =
         releases.into_iter().filter(|r| !r.draft && !r.prerelease).filter_map(|r| stable_version(&r.tag_name).map(|v| (v, r))).collect();
     if stable.is_empty() {
-        return Err("На GitHub пока нет опубликованной стабильной версии Editor Helper.".into());
+        return Err(t(
+            "На GitHub пока нет опубликованной стабильной версии Editor Helper.",
+            "There is no published stable version of Editor Helper on GitHub yet.",
+        )
+        .into());
     }
     stable.sort_by(|a, b| b.0.cmp(&a.0));
     let mut first_problem = None;
@@ -171,7 +188,13 @@ fn select(releases: Vec<GhRelease>, floor: Option<&SemVer>) -> Result<Release, S
             }
         }
     }
-    Err(first_problem.unwrap_or_else(|| "На GitHub нет стабильной версии новее этого установщика — установка отменена.".into()))
+    Err(first_problem.unwrap_or_else(|| {
+        t(
+            "На GitHub нет стабильной версии новее этого установщика — установка отменена.",
+            "GitHub has no stable version newer than this installer — the installation was cancelled.",
+        )
+        .into()
+    }))
 }
 
 /// Нижняя граница: версия самого установщика (без суффикса предварительной).
@@ -197,23 +220,36 @@ pub fn latest() -> Result<Release, String> {
     };
     match r.status().as_u16() {
         200 => {}
-        404 => return Err("Репозиторий Editor Helper на GitHub не найден. Повторите позже.".into()),
-        403 | 429 => return Err("GitHub временно ограничил запросы с этого адреса. Повторите через несколько минут.".into()),
-        code => return Err(format!("GitHub ответил ошибкой {code}. Повторите позже.")),
+        404 => {
+            return Err(t(
+                "Репозиторий Editor Helper на GitHub не найден. Повторите позже.",
+                "The Editor Helper repository was not found on GitHub. Try again later.",
+            )
+            .into())
+        }
+        403 | 429 => {
+            return Err(t(
+                "GitHub временно ограничил запросы с этого адреса. Повторите через несколько минут.",
+                "GitHub temporarily limited requests from this address. Try again in a few minutes.",
+            )
+            .into())
+        }
+        code => return Err(tf!("GitHub ответил ошибкой {code}. Повторите позже.", "GitHub responded with error {code}. Try again later.")),
     }
     let mut text = Vec::new();
     r.take(8 * 1024 * 1024).read_to_end(&mut text).map_err(network_io)?;
-    let body: Vec<GhRelease> = serde_json::from_slice(&text).map_err(|_| "GitHub вернул непонятный ответ о релизах.".to_string())?;
+    let body: Vec<GhRelease> = serde_json::from_slice(&text)
+        .map_err(|_| t("GitHub вернул непонятный ответ о релизах.", "GitHub returned an unclear answer about the releases.").to_string())?;
     select(body, own_floor().as_ref())
 }
 
 fn small_text(url: &str) -> Result<String, String> {
     let r = client(Some(Duration::from_secs(30)))?.get(url).send().map_err(network)?;
     if !r.status().is_success() {
-        return Err(format!("Не удалось скачать служебный файл релиза ({}).", r.status().as_u16()));
+        return Err(tf!("Не удалось скачать служебный файл релиза ({}).", "Could not download a service file of the release ({}).", r.status().as_u16()));
     }
     let mut text = String::new();
-    r.take(16 * 1024).read_to_string(&mut text).map_err(|_| "Служебный файл релиза повреждён.".to_string())?;
+    r.take(16 * 1024).read_to_string(&mut text).map_err(|_| t("Служебный файл релиза повреждён.", "A service file of the release is damaged.").to_string())?;
     Ok(text)
 }
 
@@ -234,21 +270,29 @@ fn trusted_keys() -> Vec<&'static str> {
 }
 
 /// Сообщение об отмене загрузки пользователем.
-pub const CANCELLED: &str = "Загрузка отменена. Нажмите «Повторить», чтобы начать заново.";
+pub fn cancelled_text() -> &'static str {
+    eh_shared::lang::t("Загрузка отменена. Нажмите «Повторить», чтобы начать заново.", "The download was cancelled. Press “Retry” to start again.")
+}
 
 /// Скачивание полного установщика в `dir` с проверкой суммы и подписи.
 /// `progress(загружено, всего)`; всего = 0, если размер заранее неизвестен.
 /// `cancelled()` проверяется на каждом блоке: недокачанный файл удаляется.
 pub fn download(release: &Release, dir: &Path, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Не удалось создать временную папку: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| tf!("Не удалось создать временную папку: {e}", "Could not create the temporary folder: {e}"))?;
     // Файл ложится во временную папку, а затем распаковывается в папку установки
     if let Some(free) = crate::sys::free_space(dir) {
         let need = release.size.saturating_mul(2) + 64 * 1024 * 1024;
         if release.size > 0 && free < need {
-            return Err(format!("Недостаточно места на диске с временной папкой: нужно ~{} МБ, свободно {} МБ.", need / 1048576, free / 1048576));
+            return Err(tf!(
+                "Недостаточно места на диске с временной папкой: нужно ~{} МБ, свободно {} МБ.",
+                "Not enough space on the disk with the temporary folder: about {} MB needed, {} MB free.",
+                need / 1048576,
+                free / 1048576
+            ));
         }
     }
-    let expected = parse_checksum(&small_text(&release.checksum_url)?).ok_or("Контрольная сумма в релизе повреждена.")?;
+    let expected =
+        parse_checksum(&small_text(&release.checksum_url)?).ok_or(t("Контрольная сумма в релизе повреждена.", "The checksum in the release is damaged."))?;
     let signature = small_text(&release.signature_url)?;
 
     // Имя файла — только из проверенного шаблона, без путей
@@ -257,13 +301,15 @@ pub fn download(release: &Release, dir: &Path, progress: &dyn Fn(u64, u64), canc
     let partial = dir.join(format!("{name}.part"));
     let mut r = client(None)?.get(&release.installer_url).send().map_err(network)?;
     if !r.status().is_success() {
-        return Err(format!("Не удалось скачать установщик ({}).", r.status().as_u16()));
+        return Err(tf!("Не удалось скачать установщик ({}).", "Could not download the installer ({}).", r.status().as_u16()));
     }
     let total = r.content_length().unwrap_or(release.size);
     if total > MAX_INSTALLER_BYTES {
-        return Err("Файл установщика неожиданно большой — загрузка отменена.".into());
+        return Err(
+            t("Файл установщика неожиданно большой — загрузка отменена.", "The installer file is unexpectedly large — the download was cancelled.").into()
+        );
     }
-    let mut file = std::fs::File::create(&partial).map_err(|e| format!("Не удалось записать файл: {e}"))?;
+    let mut file = std::fs::File::create(&partial).map_err(|e| tf!("Не удалось записать файл: {e}", "Could not write the file: {e}"))?;
     let mut hasher = Sha256::new();
     let mut done = 0u64;
     let mut buf = vec![0u8; 1 << 16];
@@ -271,14 +317,17 @@ pub fn download(release: &Release, dir: &Path, progress: &dyn Fn(u64, u64), canc
         if cancelled() {
             drop(file);
             let _ = std::fs::remove_file(&partial);
-            return Err(CANCELLED.into());
+            return Err(cancelled_text().into());
         }
         let n = match r.read(&mut buf) {
             Ok(n) => n,
             Err(e) => {
                 drop(file);
                 let _ = std::fs::remove_file(&partial);
-                return Err(format!("Загрузка прервалась: {e}. Проверьте подключение и нажмите «Повторить»."));
+                return Err(tf!(
+                    "Загрузка прервалась: {e}. Проверьте подключение и нажмите «Повторить».",
+                    "The download was interrupted: {e}. Check your connection and press “Retry”."
+                ));
             }
         };
         if n == 0 {
@@ -286,10 +335,11 @@ pub fn download(release: &Release, dir: &Path, progress: &dyn Fn(u64, u64), canc
         }
         done += n as u64;
         let written = if done > MAX_INSTALLER_BYTES {
-            Err("Файл установщика неожиданно большой — загрузка отменена.".to_string())
+            Err(t("Файл установщика неожиданно большой — загрузка отменена.", "The installer file is unexpectedly large — the download was cancelled.")
+                .to_string())
         } else {
             hasher.update(&buf[..n]);
-            file.write_all(&buf[..n]).map_err(|e| format!("Не удалось записать файл: {e}"))
+            file.write_all(&buf[..n]).map_err(|e| tf!("Не удалось записать файл: {e}", "Could not write the file: {e}"))
         };
         if let Err(e) = written {
             drop(file);
@@ -301,25 +351,33 @@ pub fn download(release: &Release, dir: &Path, progress: &dyn Fn(u64, u64), canc
     if let Err(e) = file.flush() {
         drop(file);
         let _ = std::fs::remove_file(&partial);
-        return Err(format!("Не удалось записать файл: {e}"));
+        return Err(tf!("Не удалось записать файл: {e}", "Could not write the file: {e}"));
     }
     drop(file);
     if total > 0 && done != total {
         let _ = std::fs::remove_file(&partial);
-        return Err("Загрузка оборвалась. Повторите.".into());
+        return Err(t("Загрузка оборвалась. Повторите.", "The download was cut off. Try again.").into());
     }
     let actual = hex::encode(hasher.finalize());
     if actual != expected {
         let _ = std::fs::remove_file(&partial);
-        return Err("Скачанный файл не совпал с контрольной суммой релиза. Повторите загрузку.".into());
+        return Err(t(
+            "Скачанный файл не совпал с контрольной суммой релиза. Повторите загрузку.",
+            "The downloaded file does not match the release checksum. Download it again.",
+        )
+        .into());
     }
     match update_signature::verify(trusted_keys(), &signature, &release.version, &actual, &name) {
         VerifyResult::Valid => {}
         _ => {
             let _ = std::fs::remove_file(&partial);
-            return Err("Подпись установщика не прошла проверку — файл не установлен. Сообщите в поддержку.".into());
+            return Err(t(
+                "Подпись установщика не прошла проверку — файл не установлен. Сообщите в поддержку.",
+                "The installer signature did not pass verification — the file was not installed. Please contact support.",
+            )
+            .into());
         }
     }
-    std::fs::rename(&partial, &target).map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+    std::fs::rename(&partial, &target).map_err(|e| tf!("Не удалось сохранить файл: {e}", "Could not save the file: {e}"))?;
     Ok(target)
 }

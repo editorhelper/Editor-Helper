@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use slint::SharedString;
+use slint::{ModelRc, SharedString};
 
 use eh_client::admin::AdminService;
 use eh_client::favorites::Favorites;
@@ -47,6 +47,7 @@ pub fn start_access_watch(app: &Rc<App>) {
         }
         app.auth.borrow_mut().access_checking = true;
         let previously_signed_in = session.is_authenticated();
+        let previously_owner = session.current_user().is_some_and(|u| u.is_owner());
         app.rt.spawn(async move {
             let _ = session.ensure_access().await;
             post(move |app| {
@@ -62,7 +63,9 @@ pub fn start_access_watch(app: &Rc<App>) {
                     app.rt.spawn_blocking(move || installs.cancel_all(Duration::ZERO));
                 }
                 if previously_signed_in && !session.is_authenticated() {
-                    app.on_account_changed(None, false);
+                    app.on_account_changed(None, true);
+                } else if previously_owner != session.current_user().is_some_and(|u| u.is_owner()) {
+                    app.on_account_changed(session.current_user(), true);
                 }
             });
         });
@@ -162,6 +165,26 @@ impl App {
     /// После входа, восстановления или переключения: права, избранное, страница, обновления.
     pub fn on_account_changed(self: &Rc<Self>, user: Option<SessionUser>, reload_page: bool) {
         self.close_menu();
+        self.account_epoch.set(self.account_epoch.get() + 1);
+        self.content_version.set(self.content_version.get() + 1);
+        self.cover_epoch.send_replace(self.content_version.get());
+        self.covers.borrow_mut().clear();
+        self.covers_pending.borrow_mut().clear();
+        self.covers_generated.borrow_mut().clear();
+        self.covers_restyled.borrow_mut().clear();
+        self.cover_checked.borrow_mut().clear();
+        self.cover_lru.borrow_mut().clear();
+        self.catalog.borrow().clear_cache();
+        self.resources.borrow_mut().take();
+        self.sections.borrow_mut().clear();
+        self.row_models.borrow_mut().clear();
+        self.ui().set_catalog_sections(ModelRc::default());
+        self.ui().set_admin_rows(ModelRc::default());
+        self.ui().set_editor_open(false);
+        self.ui().set_editor(Default::default());
+        self.ui().set_editor_preview(Default::default());
+        *self.admin_state.borrow_mut() = Default::default();
+        self.close_detail(false);
         self.ui().set_account_restricted(self.session.borrow().as_ref().is_some_and(|s| s.is_restricted()));
         self.update_account_button();
         let session = self.session.borrow().clone();
@@ -289,6 +312,8 @@ impl App {
                 if !app.session.borrow().as_ref().is_some_and(|active| Arc::ptr_eq(active, &session)) {
                     return;
                 }
+                // очередь прежней записи под другой не продолжается
+                app.installs.forget_saved();
                 let next = session.current_user();
                 app.toast(&l("Signed out"), false);
                 // Есть другие сохранённые аккаунты — переходим на следующий
@@ -312,7 +337,6 @@ impl App {
         self.session_or_create();
         self.set_auth(AuthStage::Idle, &l("Waiting for sign-in"), &l("Press the button to start signing in with Telegram."));
         ui.set_auth_button(l("Continue with Telegram").into());
-        ui.set_auth_number(SharedString::new());
         ui.set_auth_can_cancel(false);
         ui.set_auth_completing(false);
         ui.set_auth_open(true);
@@ -346,7 +370,6 @@ impl App {
         let session = self.session_or_create();
         let ui = self.ui();
         ui.set_auth_button(l("Opening Telegram…").into());
-        ui.set_auth_number(SharedString::new());
         self.set_auth(
             AuthStage::Starting,
             &t("Открываем Telegram", "Opening Telegram"),
@@ -448,7 +471,6 @@ impl App {
                 }
                 // Фоновый опрос: единичный сбой сети не пугает пользователя
                 let Ok(status) = status else { return };
-                let ui = app.ui();
                 match status.status.as_str() {
                     "confirm" => app.set_auth(
                         AuthStage::Waiting,
@@ -458,19 +480,6 @@ impl App {
                             "In the bot chat press “Yes, sign in”. The app continues by itself.",
                         ),
                     ),
-                    "number" => {
-                        // Первый вход на устройстве: число нажимают в боте, видно оно только здесь
-                        let n = status.number.map(|n| n.to_string()).unwrap_or_default();
-                        ui.set_auth_number(n.clone().into());
-                        app.set_auth(
-                            AuthStage::Waiting,
-                            &format!("{} {n}", t("Нажмите в Telegram число", "Press the number in Telegram:")),
-                            &t(
-                                "Первый вход на этом устройстве: для защиты выберите в боте число, которое написано здесь.",
-                                "First sign-in on this device: for protection, pick the number shown here in the bot.",
-                            ),
-                        );
-                    }
                     "expired" => app.finish_auth(
                         &t("Время вышло", "Time is up"),
                         &t(
@@ -498,7 +507,6 @@ impl App {
             a.completing = false;
         }
         let ui = self.ui();
-        ui.set_auth_number(SharedString::new());
         ui.set_auth_can_cancel(false);
         ui.set_auth_completing(false);
         self.set_auth(AuthStage::Error, title, message);
@@ -534,8 +542,7 @@ impl App {
                             a.completing = false;
                         }
                         ui.set_auth_completing(false);
-                        ui.set_auth_number(SharedString::new());
-                        app.set_auth(
+                                        app.set_auth(
                             AuthStage::Done,
                             &t("Вы успешно вошли в аккаунт", "You are signed in"),
                             &format!("{} · {} · {}", t("Устройство привязано", "Device linked"), user.display_name, roles_badge(&user)),
@@ -576,7 +583,6 @@ impl App {
         }
         let ui = self.ui();
         ui.set_auth_can_cancel(false);
-        ui.set_auth_number(SharedString::new());
         self.set_auth(
             AuthStage::Idle,
             &l("Waiting for sign-in"),
@@ -591,7 +597,6 @@ fn declined(reason: Option<&str>) -> (String, String) {
             t("Другое устройство", "Another device"),
             t("Ваш аккаунт привязан к другому устройству. Если вы сменили компьютер, напишите в поддержку @editorhelper_support и укажите свой Telegram ID — устройство отвяжут, после этого войдите снова.", "Your account is linked to another device. If you changed computers, write to support @editorhelper_support with your Telegram ID — the device will be unlinked, then sign in again."),
         ),
-        Some("wrong_number") => (t("Неверное число", "Wrong number"), t("В боте выбрано не то число, вход отменён. Нажмите «Продолжить через Telegram» и попробуйте ещё раз.", "The wrong number was picked in the bot, sign-in canceled. Press “Continue with Telegram” and try again.")),
         Some("blocked") => (t("Аккаунт заблокирован", "Account blocked"), t("Доступ к этому аккаунту закрыт администратором.", "Access to this account was closed by the administrator.")),
         _ => (l("Sign-in canceled"), t("Вход отменён в Telegram. Нажмите «Продолжить через Telegram», если хотите войти.", "Sign-in was canceled in Telegram. Press “Continue with Telegram” to sign in.")),
     }

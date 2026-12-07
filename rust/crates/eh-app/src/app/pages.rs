@@ -11,6 +11,8 @@ use slint::{ModelRc, SharedString, VecModel};
 use eh_client::model::{Resource, ResourceType};
 use eh_client::search;
 
+use eh_client::server_status::ServerHealth;
+
 use super::{post, App};
 use crate::strings::{l, lf};
 use crate::{CardData, CardRow, HomeItem, Page, Section};
@@ -61,7 +63,6 @@ fn page_order(p: Page) -> i32 {
         Page::Programs => 4,
         Page::Library => 8,
         Page::Downloads => 9,
-        Page::Installed => 10,
         Page::Admin => 11,
         Page::Settings => 12,
     }
@@ -78,8 +79,6 @@ impl App {
         self.close_menu();
         self.page.set(page);
         self.content_version.set(self.content_version.get() + 1);
-        self.cover_epoch.send_replace(self.content_version.get());
-        self.covers_pending.borrow_mut().clear();
         self.page_serial.set(self.page_serial.get() + 1);
         self.sections.borrow_mut().clear();
         self.row_models.borrow_mut().clear();
@@ -94,7 +93,6 @@ impl App {
             Page::All | Page::Scripts | Page::Plugins | Page::Programs | Page::Library | Page::Downloads => self.load_catalog_page(page),
             Page::Settings => self.load_settings(),
             Page::Admin => self.load_admin(),
-            Page::Installed => self.load_installed(),
         }
     }
 
@@ -112,25 +110,38 @@ impl App {
         ui.set_catalog_empty_title(SharedString::new());
         ui.set_catalog_empty_message(SharedString::new());
         ui.set_catalog_empty_action(SharedString::new());
+        ui.set_catalog_empty_kind("empty".into());
+        ui.set_catalog_filterable(false);
+        ui.set_catalog_checking(false);
     }
 
     /// Каталог с индикатором загрузки; при ошибке — понятное сообщение. Ответ, пришедший
     /// после смены страницы, отбрасывается.
     pub fn with_catalog(self: &Rc<Self>, show_spinner: bool, then: impl Fn(&Rc<App>, Arc<Vec<Resource>>) + Send + Sync + 'static) {
         let version = self.content_version.get();
-        if show_spinner {
-            self.ui().set_catalog_loading(true);
-        }
+        let account = self.account_epoch.get();
         let catalog = self.catalog.borrow().clone();
         let then = Arc::new(then);
-        let preview_allowed = self.page.get() != Page::Installed
-            && self
-                .session
-                .borrow()
-                .as_ref()
-                .is_none_or(|s| !s.is_restricted() && (s.is_authenticated() || (!self.settings.borrow().require_authentication && s.token().is_none())));
+        // каталог уже в памяти: страница собирается сразу и один раз; сервер спрашиваем
+        // в фоне, только когда копия устарела, и пересобираем, если она изменилась
+        let known = self.resources.borrow().clone().filter(|_| catalog.is_cached());
+        if let Some(list) = known.clone() {
+            then(self, list);
+            if catalog.is_fresh() {
+                // переход по уведомлению ждал каталог
+                post(|app| app.run_pending_target());
+                return;
+            }
+        } else if show_spinner {
+            self.ui().set_catalog_loading(true);
+        }
+        let preview_allowed = self
+            .session
+            .borrow()
+            .as_ref()
+            .is_none_or(|s| !s.is_restricted() && (s.is_authenticated() || (!self.settings.borrow().require_authentication && s.token().is_none())));
         self.rt.spawn(async move {
-            let preview = if preview_allowed { catalog.cached_preview().await.map(Arc::new) } else { None };
+            let preview = if known.is_none() && preview_allowed { catalog.cached_preview().await.map(Arc::new) } else { None };
             if let Some(list) = preview.clone() {
                 let then = then.clone();
                 post(move |app| {
@@ -144,8 +155,17 @@ impl App {
                 });
             }
             let result = catalog.all().await;
+            // что уже показано: каталог из памяти или офлайн-копия
+            let preview = known.or(preview);
             post(move |app| {
                 if app.content_version.get() != version {
+                    // страницу сменили: свежий каталог всё равно запоминаем — следующая
+                    // страница соберётся из него сразу
+                    if let Ok(list) = result {
+                        if app.account_epoch.get() == account {
+                            *app.resources.borrow_mut() = Some(Arc::new(list));
+                        }
+                    }
                     return;
                 }
                 let ui = app.ui();
@@ -159,6 +179,8 @@ impl App {
                         } else {
                             app.set_status(&l("Ready"));
                         }
+                        // API жив, но работы могут быть объявлены: проверка не чаще раза в 2 минуты
+                        app.check_server_health(version, Duration::from_secs(120));
                         if preview.as_ref().is_none_or(|old| old.as_ref() != list.as_ref()) {
                             then(app, list);
                         }
@@ -166,7 +188,11 @@ impl App {
                         app.run_pending_target();
                     }
                     Err(e) => {
-                        if preview.is_some() && (e.status.is_none() || e.status.is_some_and(|s| s >= 500)) {
+                        let unreachable = e.status.is_none() || e.status.is_some_and(|s| s >= 500);
+                        if unreachable {
+                            app.check_server_health(version, Duration::from_secs(15));
+                        }
+                        if preview.is_some() && unreachable {
                             app.set_status(&l("offline copy"));
                             eh_shared::diagnostics::warn("catalog", "Using cached public catalog while server is unavailable");
                             return;
@@ -179,20 +205,54 @@ impl App {
                             ui.set_home_recent(ModelRc::default());
                         }
                         ui.set_catalog_error_title(l("Cannot load the catalog").into());
-                        ui.set_catalog_error_message(crate::strings::catalog_error_text(&e.message).into());
+                        ui.set_catalog_error_message(e.message.as_str().into());
                         ui.set_catalog_error_hint(SharedString::new());
                         app.set_status(&l("Catalog unavailable"));
-                        if app.page.get() == Page::Installed {
-                            ui.set_installed_loading(false);
-                            ui.set_installed_empty_title(l("Cannot load the catalog").into());
-                            ui.set_installed_empty_message(crate::strings::catalog_error_text(&e.message).into());
-                        }
+                        ui.set_catalog_checking(false);
                         // Главная показывает ошибку на месте новинок, с повтором загрузки
                         if app.page.get() == Page::Home {
                             ui.set_home_state(2);
-                            ui.set_home_error(crate::strings::catalog_error_text(&e.message).into());
+                            ui.set_home_error(e.message.as_str().into());
                         }
                     }
+                }
+            });
+        });
+    }
+
+    /// Почему сервер не ответил — в строке состояния и на месте ошибки каталога. Работы
+    /// называются работами, только если о них сказал сервер или его статус-файл.
+    fn check_server_health(self: &Rc<Self>, version: u64, max_age: Duration) {
+        let catalog = self.catalog.borrow().clone();
+        if !catalog.is_remote() {
+            return;
+        }
+        self.rt.spawn(async move {
+            let health = catalog.health(max_age).await;
+            post(move |app| {
+                let Some((title, message)) = health_text(&health) else {
+                    app.ui().set_server_notice_title(SharedString::new());
+                    app.ui().set_server_notice_text(SharedString::new());
+                    return;
+                };
+                app.set_status(&title);
+                // плашка над страницей держится, пока проблема есть (с офлайн-копией каталога тоже)
+                app.ui().set_server_notice_title(title.clone().into());
+                app.ui().set_server_notice_text(message.clone().into());
+                let maintenance = matches!(health, ServerHealth::Maintenance { .. });
+                if maintenance && !app.maintenance_noted.replace(true) {
+                    app.toast(&format!("🔧 {title}"), true);
+                }
+                if app.content_version.get() != version {
+                    return;
+                }
+                let ui = app.ui();
+                if !ui.get_catalog_error_title().is_empty() {
+                    ui.set_catalog_error_title(title.clone().into());
+                    ui.set_catalog_error_message(message.clone().into());
+                }
+                if app.page.get() == Page::Home && ui.get_home_state() == 2 {
+                    ui.set_home_error(format!("{title}. {message}").into());
                 }
             });
         });
@@ -295,7 +355,12 @@ impl App {
             if items.iter().any(|i| i.id.as_str() == card.id) {
                 continue;
             }
-            items.push(HomeItem { id: card.id.clone().into(), title: card.title.clone().into(), detail: l("Downloaded").into(), meta: type_label(card).into() });
+            items.push(HomeItem {
+                id: card.id.clone().into(),
+                title: card.title.clone().into(),
+                detail: l("Downloaded").into(),
+                meta: type_label(card).into(),
+            });
         }
         self.ui().set_home_activity(ModelRc::new(VecModel::from(items)));
     }
@@ -334,11 +399,13 @@ impl App {
         let saved_ids = self.favorites.borrow().all();
         let ui = self.ui();
         if page == Page::Downloads && downloaded.is_empty() {
+            ui.set_catalog_empty_kind("downloads".into());
             ui.set_catalog_empty_title(l("No downloads yet").into());
             ui.set_catalog_empty_message(l("Downloaded resources will appear here").into());
             return;
         }
         if page == Page::Library && downloaded.is_empty() && saved_ids.is_empty() {
+            ui.set_catalog_empty_kind("library".into());
             ui.set_catalog_empty_title(l("Your library is empty").into());
             ui.set_catalog_empty_message(l("Save resources with the heart button or download them — they will collect here").into());
             ui.set_catalog_empty_action(l("Browse catalog").into());
@@ -388,37 +455,55 @@ impl App {
                 }
             };
             if sections.iter().all(|s| s.items.is_empty()) {
+                ui.set_catalog_empty_kind("downloads".into());
                 ui.set_catalog_empty_title(l("No downloads yet").into());
                 ui.set_catalog_empty_message(l("Downloaded resources will appear here").into());
                 return;
             }
             ui.set_catalog_searchable(true);
+            ui.set_catalog_filterable(super::installed::filterable(page));
             *app.sections.borrow_mut() = sections;
+            // найденное раньше показывается сразу, свежая проверка — в фоне
+            if app.installed_filter_on() {
+                app.rescan_installed();
+            }
             app.apply_search(true);
         });
     }
 
-    /// Пересобирает секции под текущий запрос. Один раздел — порядок каталога (версии одной
-    /// программы рядом); у разделов библиотеки свой порядок.
+    /// Пересобирает секции под текущий запрос и флажок «Установленные». Один раздел —
+    /// порядок каталога (версии одной программы рядом); у разделов библиотеки свой порядок.
     pub fn apply_search(self: &Rc<Self>, animate: bool) {
         #[cfg(feature = "ui-script")]
         let started = std::time::Instant::now();
         let ui = self.ui();
         let query = ui.get_catalog_query().trim().to_string();
+        let filter = self.installed_filter_on();
+        let installed = if filter { self.installed_cards() } else { None };
+        // первая проверка ещё идёт: вместо карточек — ожидание, а не «ничего не установлено»
+        let checking = filter && installed.is_none();
         let mut sections = self.sections.borrow_mut();
-        let total: HashSet<&str> = sections.iter().flat_map(|s| s.items.iter().map(|r| r.id.as_str())).collect();
+        let pool: Vec<Vec<Resource>> = sections
+            .iter()
+            .map(|s| match (&installed, filter) {
+                (Some(set), true) => s.items.iter().filter(|r| set.contains(&r.id)).cloned().collect(),
+                (None, true) => vec![],
+                _ => s.items.clone(),
+            })
+            .collect();
+        let total: HashSet<&str> = pool.iter().flat_map(|items| items.iter().map(|r| r.id.as_str())).collect();
         let total = total.len();
         let catalog_order = sections.len() == 1 && !sections[0].keep_order;
         let mut found: HashSet<String> = HashSet::new();
         let mut out: Vec<Section> = vec![];
         let mut models = vec![];
-        for s in sections.iter_mut() {
+        for (s, items) in sections.iter_mut().zip(&pool) {
             let matches: Vec<Resource> = if catalog_order {
-                search::filter(&s.items, &query)
+                search::filter(items, &query)
             } else if query.is_empty() {
-                s.items.clone()
+                items.clone()
             } else {
-                s.items.iter().filter(|r| search::matches(r, &query)).cloned().collect()
+                items.iter().filter(|r| search::matches(r, &query)).cloned().collect()
             };
             if matches.is_empty() {
                 continue;
@@ -434,17 +519,48 @@ impl App {
         }
         drop(sections);
         *self.row_models.borrow_mut() = models;
-        ui.set_catalog_count(if query.is_empty() { lf("Resources: {0}", &[&total]) } else { lf("Found: {0} of {1}", &[&found.len(), &total]) }.into());
-        ui.set_catalog_appear(animate);
-        if found.is_empty() && !query.is_empty() {
-            ui.set_catalog_empty_title(l("No resources found").into());
-            ui.set_catalog_empty_message(lf("Nothing matches “{0}”", &[&query]).into());
+        ui.set_catalog_checking(checking);
+        ui.set_catalog_count(if checking {
+            SharedString::new()
+        } else if !query.is_empty() {
+            lf("Found: {0} of {1}", &[&found.len(), &total]).into()
+        } else if filter {
+            lf("Installed: {0}", &[&total]).into()
         } else {
+            lf("Resources: {0}", &[&total]).into()
+        });
+        ui.set_catalog_appear(animate);
+        ui.set_catalog_empty_action(SharedString::new());
+        if !found.is_empty() || checking {
             ui.set_catalog_empty_title(SharedString::new());
+        } else if !query.is_empty() {
+            ui.set_catalog_empty_kind("search".into());
+            ui.set_catalog_empty_title(if filter { l("Nothing found among installed") } else { l("No resources found") }.into());
+            ui.set_catalog_empty_message(lf("Nothing matches “{0}”", &[&query]).into());
+        } else if filter {
+            let title = match self.page.get() {
+                Page::Programs => l("No installed programs"),
+                Page::Plugins => l("No installed plugins"),
+                Page::Scripts => l("No installed scripts"),
+                _ => l("Nothing from the catalog is installed yet"),
+            };
+            ui.set_catalog_empty_kind("installed".into());
+            ui.set_catalog_empty_title(title.into());
+            ui.set_catalog_empty_message(l("What you install from this section will appear here. Turn off the filter to see everything.").into());
+            ui.set_catalog_empty_action(l("Show all").into());
         }
         ui.set_catalog_sections(ModelRc::new(VecModel::from(out)));
         #[cfg(feature = "ui-script")]
         crate::uiscript::trace(&format!("сборка карточек {:.1} мс", started.elapsed().as_secs_f64() * 1000.0));
+    }
+
+    /// Кнопка пустого состояния: снять фильтр или перейти в каталог из пустой библиотеки.
+    pub fn empty_action(self: &Rc<Self>) {
+        if self.installed_filter_on() {
+            self.set_installed_only(false);
+        } else {
+            self.load_page(Page::Scripts);
+        }
     }
 
     pub fn on_search(self: &Rc<Self>, _query: String) {
@@ -476,7 +592,9 @@ impl App {
             let mut sections = self.sections.borrow_mut();
             // Индекс среди показанных секций (без пустых под запросом)
             let query = self.ui().get_catalog_query().trim().to_string();
-            let mut visible = sections.iter_mut().filter(|s| query.is_empty() || s.items.iter().any(|r| search::matches(r, &query)));
+            let installed = if self.installed_filter_on() { Some(self.installed_cards().unwrap_or_default()) } else { None };
+            let shown = |r: &Resource| installed.as_ref().is_none_or(|set| set.contains(&r.id)) && (query.is_empty() || search::matches(r, &query));
+            let mut visible = sections.iter_mut().filter(|s| s.items.iter().any(shown));
             if let Some(s) = visible.nth(index) {
                 s.shown += CHUNK;
             }
@@ -502,4 +620,36 @@ impl App {
         self.row_models.borrow_mut().extend(models);
         rows
     }
+}
+
+/// Заголовок и текст для состояния сервера; None — сказать нечего (сервер отвечает).
+pub fn health_text(health: &ServerHealth) -> Option<(String, String)> {
+    let ru = crate::strings::is_russian();
+    let t = |r: &str, e: &str| if ru { r.to_string() } else { e.to_string() };
+    Some(match health {
+        ServerHealth::Online => return None,
+        ServerHealth::Maintenance { message } => {
+            let mut text = t(
+                "Серверы Editor Helper временно недоступны из-за технического обслуживания. Некоторые функции могут быть недоступны.",
+                "Editor Helper servers are temporarily unavailable due to maintenance. Some features may be unavailable.",
+            );
+            if let Some(m) = message.as_deref().filter(|m| !m.contains("временно недоступен из-за технического обслуживания"))
+            {
+                text.push_str("\n\n");
+                text.push_str(&eh_client::remote_text::localize(m));
+            }
+            (t("Технические работы", "Maintenance"), text)
+        }
+        ServerHealth::NoInternet => (
+            t("Нет подключения к интернету", "No internet connection"),
+            t(
+                "Не удалось установить соединение. Проверьте подключение и повторите попытку.",
+                "Could not establish a connection. Check your connection and try again.",
+            ),
+        ),
+        ServerHealth::ServerDown => (
+            t("Не удалось подключиться к серверу", "Could not connect to the server"),
+            t("Сервис временно недоступен. Повторите попытку позже.", "The service is temporarily unavailable. Try again later."),
+        ),
+    })
 }
